@@ -52,21 +52,11 @@ describe('Performance cycle (D-137)', () => {
 });
 
 describe('Team actions, tidy tasks and the activity log (D-138, D-139)', () => {
-  it('a manager can mark attendance for anyone below them, in any reporting line — not for others', async () => {
-    await clock(db, '2026-12-04T10:00:00+05:30');
-    await as(db, A.zm1, `select set_attendance($1, '2026-12-03', 'absent', 'did not report')`, [P.e1]);            // two levels down
-    await expectError(as(db, A.zm1, `select set_attendance($1, '2026-12-03', 'absent', 'x')`, [P.e4]), /people in your team/);
-    await expectError(as(db, A.e2, `select set_attendance($1, '2026-12-03', 'absent', 'x')`, [P.e1]), /people in your team/);
-    await db.query(`select set_config('app.reason','test',false)`);
-    await db.query(`insert into reporting_lines(person_id, manager_id, function, valid) values ($1, $2, 'bi', '[2026-01-01,)')`, [P.e4, P.auditor]);
-    await as(db, A.auditor, `select set_attendance($1, '2026-12-03', 'absent', 'on leave')`, [P.e4]);                // a non-operations line
-  });
 
-  it('the log records the device and network address, and covers scores, access rules and letters', async () => {
+  it('the log records the device and network address, and covers scores and access rules', async () => {
     const before = Number((await db.query<any>(`select count(*) n from audit_events where table_name in ('access_rules','letter_templates','weekly_reviews')`)).rows[0].n);
     await as(db, A.admin, `select page_set('page:chat','executive','hidden')`); await as(db, A.admin, `select page_set('page:chat','executive','full')`);
-    await as(db, A.hr, `select letter_template_save(null,'other','Audit check','Dear {{name}}, this is only a check.',true,true)`);
-    expect(Number((await db.query<any>(`select count(*) n from audit_events where table_name in ('access_rules','letter_templates','weekly_reviews')`)).rows[0].n)).toBeGreaterThanOrEqual(before + 3);
+    expect(Number((await db.query<any>(`select count(*) n from audit_events where table_name in ('access_rules','letter_templates','weekly_reviews')`)).rows[0].n)).toBeGreaterThanOrEqual(before + 2);
     const a = (await db.query<any>(`select row_id, actor_person from audit_events where table_name='access_rules' order by at desc limit 1`)).rows[0];
     expect(a.row_id).toBe('page:chat|executive'); expect(a.actor_person).toBe(P.admin);
   });

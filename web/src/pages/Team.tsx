@@ -1,12 +1,10 @@
 import { HelpTip } from '../components/HelpTip';
 import { Fragment, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PoliceVerification } from '../components/Documents';
-import { EmploymentCard } from '../components/Employment';
 import { Certify } from './Certify';
 import TeamPeople from './TeamPeople';
 import { Tabs } from '../components/ui';
-import { Fn, Me, rpc, select, paused } from '../lib/api';
+import { Fn, Me, rpc, select } from '../lib/api';
 import { label, nice, num } from '../lib/format';
 import { Card, Empty, ErrorBox, Loading, Pill, useLoad } from '../components/ui';
 import { ActivationBanner } from '../components/Onboarding';
@@ -179,52 +177,16 @@ function ActionPanel({ me, act, date, fn, onDone }: { me: Me; act: { p: T; kind:
 export default function Team({ me }: { me: Me }) {
   const manages = me.manages_operations || me.manages_collections;
   const [sp, setSp] = useSearchParams();
-  type V = 'today' | 'people' | 'hr' | 'police';
-  const tab = (['today', 'people', 'hr', 'police'].includes(sp.get('v') ?? '') ? sp.get('v') : manages ? 'today' : 'people') as V;
+  type V = 'today' | 'people';
+  const tab = (['today', 'people'].includes(sp.get('v') ?? '') ? sp.get('v') : manages ? 'today' : 'people') as V;
   const setTab = (v: V) => setSp({ v }, { replace: true });
   return (
     <div className="stack">
       <div className="topbar"><div><div className="h1row"><h1>My team</h1><HelpTip k="My team" /></div><div className="muted">Daily review and certification · add and set up team members</div></div></div>
-      <Tabs tabs={([['today', "Today's review"], ['people', 'People · add member'], ['hr', 'HR details (PF, joining)'], ['police', 'Police verification']] as [V, string][])
-        .filter(([k]) => !(k === 'hr' && paused(me, 'payroll')) && !(k === 'police' && paused(me, 'hr_docs')))} value={tab} onChange={setTab} />
+      <Tabs tabs={[['today', "Today's review"], ['people', 'People · add member']] as [V, string][]} value={tab} onChange={setTab} />
       {tab === 'today' && (manages ? <TodayView me={me} /> : <Empty>Nobody reports to you yet. Add your first team member in the People tab.</Empty>)}
       {tab === 'people' && <TeamPeople me={me} />}
-      {tab === 'police' && !paused(me, 'hr_docs') && <PoliceVerification me={me} />}
-      {tab === 'hr' && !paused(me, 'payroll') && <TeamHr />}
     </div>
   );
 }
 
-/** Employment details for everyone under me (joining date, PF applicable / accepted, UAN last 4). HR completes the rest. */
-function TeamHr() {
-  const ppl = useLoad(() => rpc<any[]>('payroll_people'), []);
-  const [sel, setSel] = useState<string | null>(null);
-  return (
-    <div className="grid two">
-      <Card title="My team">
-        {ppl.loading ? <Loading rows={3} /> : <ErrorBox error={ppl.error} />}
-        {ppl.data && (ppl.data.length === 0 ? <Empty>Nobody under you yet.</Empty> :
-          <div className="stack" style={{ gap: 4 }}>{ppl.data.map((p: any) => <button key={p.person_id} className={`linklike row ${sel === p.person_id ? 'active' : ''}`} style={{ textAlign: 'left' }}
-            onClick={() => setSel(p.person_id)}><b>{p.full_name}</b><span className="muted small">{p.designation ?? ''}{p.resource_type === 'partner' ? (p.pay_group === 'crux' ? ' · on CRUX payroll' : ' · BA payroll') : ''}</span></button>)}</div>)}
-        <p className="small muted">Your direct team. Business Associates themselves are not listed: they are paid by monthly claim.</p>
-      </Card>
-      {sel ? <div className="stack"><EmploymentCard key={sel} personId={sel} />
-        {(() => { const p = (ppl.data ?? []).find((x: any) => x.person_id === sel); return p?.resource_type === 'partner' ? <OnCruxPayroll p={p} onDone={ppl.reload} /> : null; })()}</div>
-        : <Card><Empty>Pick a person to update their joining date and PF details.</Empty></Card>}
-    </div>
-  );
-}
-
-/** For partner-branch staff: their BA (or HR) decides whether they are on CRUX payroll or the BA's own payroll. */
-function OnCruxPayroll({ p, onDone }: { p: any; onDone: () => void }) {
-  const [err, setErr] = useState<unknown>(null);
-  const on = p.pay_group === 'crux';
-  return (
-    <Card title="Payroll">
-      <p className="small">{p.full_name} is on <b>{on ? 'CRUX payroll' : 'BA payroll'}</b>. {on ? 'CRUX pays them with the other employees.' : 'The pay sheet is worked out here with the same rules; the BA pays them.'}</p>
-      <ErrorBox error={err} />
-      <button className="btn sm" onClick={async () => { const r = window.prompt(on ? 'Reason for moving back to BA payroll' : 'Reason for putting them on CRUX payroll'); if (!r) return;
-        try { await rpc('set_on_crux_payroll', { p_person: p.person_id, p_on: !on, p_reason: r }); onDone(); } catch (e) { setErr(e); } }}>{on ? 'Move to BA payroll' : 'Put on CRUX payroll'}</button>
-    </Card>
-  );
-}

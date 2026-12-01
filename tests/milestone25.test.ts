@@ -8,55 +8,48 @@ let db: PGlite;
 const one = async (user: string, sql: string, params: any[] = []) => (await as(db, user, sql, params))[0];
 beforeAll(async () => { db = await freshDb(); await seed(db); await clock(db, '2026-11-02T10:00:00+05:30'); });
 
-describe('Pause and resume functions (D-143)', () => {
-  it('only Admin can list and switch functions', async () => {
+describe('Pause and resume functions (D-143), and removed functions (D-155)', () => {
+  it('only Admin can list and switch functions; removed functions are not offered', async () => {
     const l = (await one(A.admin, `select modules_list() j`)).j;
-    expect(l.map((m: any) => m.key)).toEqual(expect.arrayContaining(['attendance', 'payroll', 'hr_docs', 'letters']));
+    expect(l.map((m: any) => m.key)).toEqual(['chat', 'tasks']);
     await expectError(as(db, A.hr, `select modules_list()`), /Only Admin/);
-    await expectError(as(db, A.e1, `select module_set('payroll', true)`), /Only Admin/);
+    await expectError(as(db, A.e1, `select module_set('chat', true)`), /Only Admin/);
+    for (const k of ['attendance', 'plan', 'payroll', 'hr_docs', 'letters', 'people_reports'])
+      await expectError(as(db, A.admin, `select module_set($1, false)`, [k]), /removed from the tool/);
   });
 
-  it('a paused function leaves the menu for everyone, Admin included, and its pages refuse to open', async () => {
-    await as(db, A.admin, `select module_set('payroll', true)`);
-    await as(db, A.admin, `select module_set('hr_docs', true)`);
+  it('a paused function leaves the menu for everyone, Admin included, and its pages refuse to open; resuming brings it back', async () => {
+    await as(db, A.admin, `select module_set('chat', true)`);
     for (const u of [A.admin, A.bm1, A.e1]) {
       const w = (await one(u, `select whoami() j`)).j;
-      expect(w.hidden_pages).toEqual(expect.arrayContaining(['payroll', 'penalties', 'adm_compliance', 'adm_doccheck']));
-      expect(w.paused_modules).toEqual(['payroll', 'hr_docs']);
+      expect(w.hidden_pages).toContain('chat');
+      expect(w.paused_modules).toEqual(['chat']);
     }
-    await expectError(as(db, A.admin, `select app.page_enter('payroll')`), /paused by Admin/);
-    // the View-as preview follows it too
-    expect((await one(A.admin, `select pages_for_roles('{executive}') j`)).j.hidden).toEqual(expect.arrayContaining(['payroll']));
+    await expectError(as(db, A.admin, `select app.page_enter('chat')`), /paused by Admin/);
+    expect((await one(A.admin, `select pages_for_roles('{executive}') j`)).j.hidden).toContain('chat');
+    await as(db, A.admin, `select module_set('chat', false)`);
+    const w = (await one(A.e1, `select whoami() j`)).j;
+    expect(w.hidden_pages).not.toContain('chat');
+    expect(w.paused_modules).toEqual([]);
+    expect((await db.query<any>(`select count(*)::int c from audit_events where table_name = 'app_modules'`)).rows[0].c).toBeGreaterThan(0);
   });
 
-  it('the profile gate rests while joining documents are paused', async () => {
+  it('nobody is held back for profile documents any more', async () => {
     const w = (await one(A.e2, `select whoami() j`)).j;
     expect(w.profile_missing).toEqual([]);
   });
 
-  it('raises none of its tasks or notifications while paused, and closes the open ones', async () => {
+  it('removed functions raise no tasks or alerts and refuse their actions', async () => {
     await db.query(`select app.task_upsert('salary_missing', 'task', 'test:salary:1', $1, $2, 'Salary missing', '{}')`, [P.bm1, P.e1]);
     expect((await db.query<any>(`select count(*)::int c from tasks where dedupe_key = 'test:salary:1'`)).rows[0].c).toBe(0);
-    await db.query(`insert into notifications(person_id, kind, message) values ($1, 'payroll', 'pay sheet ready')`, [P.e1]);
-    expect((await db.query<any>(`select count(*)::int c from notifications where message = 'pay sheet ready'`)).rows[0].c).toBe(0);
-    // other functions are unaffected
-    await db.query(`insert into notifications(person_id, kind, message) values ($1, 'task', 'still here')`, [P.e1]);
-    expect((await db.query<any>(`select count(*)::int c from notifications where message = 'still here'`)).rows[0].c).toBe(1);
-  });
-
-  it('resuming brings it back as it was', async () => {
-    await as(db, A.admin, `select module_set('payroll', false)`);
-    await as(db, A.admin, `select module_set('hr_docs', false)`);
-    const w = (await one(A.e1, `select whoami() j`)).j;
-    expect(w.hidden_pages).not.toContain('payroll');
-    expect(w.paused_modules).toEqual([]);
-    await db.query(`select app.task_upsert('salary_missing', 'task', 'test:salary:1', $1, $2, 'Salary missing', '{}')`, [P.bm1, P.e1]);
-    expect((await db.query<any>(`select count(*)::int c from tasks where dedupe_key = 'test:salary:1' and status = 'open'`)).rows[0].c).toBe(1);
-    // pausing again closes it; the change is in the activity log
-    const r = (await one(A.admin, `select module_set('payroll', true) j`)).j;
-    expect(r.tasks_closed).toBeGreaterThan(0);
-    expect((await db.query<any>(`select count(*)::int c from audit_events where table_name = 'app_modules'`)).rows[0].c).toBeGreaterThan(0);
-    await as(db, A.admin, `select module_set('payroll', false)`);
+    await db.query(`insert into notifications(person_id, kind, message) values ($1, 'payroll', 'pay sheet ready'), ($1, 'task', 'Police verification for SYNTH — not started')`, [P.e1]);
+    expect((await db.query<any>(`select count(*)::int c from notifications where message in ('pay sheet ready', 'Police verification for SYNTH — not started')`)).rows[0].c).toBe(0);
+    await db.query(`insert into notifications(person_id, kind, message) values ($1, 'task', 'still here'), ($1, 'nudge', 'please send today''s update')`, [P.e1]);
+    expect((await db.query<any>(`select count(*)::int c from notifications where message in ('still here', 'please send today''s update')`)).rows[0].c).toBe(2);
+    await expectError(as(db, A.e1, `select self_check_in(null)`), /paused by Admin/);
+    await expectError(as(db, A.hr, `select set_salary($1, 20000, '2026-11-01', null)`, [P.e1]), /paused by Admin/);
+    for (const pg of ['payroll', 'attendance', 'letters', 'adm_compliance'])
+      expect((await one(A.admin, `select whoami() j`)).j.hidden_pages).not.toContain(pg);   // gone from the list of pages altogether
   });
 });
 
@@ -128,35 +121,6 @@ describe('Departments and heads (D-146)', () => {
   });
 });
 
-describe('Paused functions refuse their actions (D-143)', () => {
-  it('a signed-in person cannot use a paused function; it works again once resumed', async () => {
-    await as(db, A.admin, `select module_set('plan', true)`);
-    await expectError(as(db, A.e1, `select self_check_in(null)`), /paused by Admin/);
-    await as(db, A.admin, `select module_set('plan', false)`);
-    await as(db, A.e1, `select self_check_in(null)`);
-  });
-});
-
-describe('Performance only: alerts of paused functions are hidden (D-150)', () => {
-  it('hides alerts a paused function already sent, including generic task alerts, and shows them again on resume', async () => {
-    await db.query(`insert into notifications(person_id, kind, message, link) values ($1, 'task', 'Police verification for SYNTH — not started', '/tasks'), ($1, 'deadline', 'Today''s figures are not submitted yet', '/productivity')`, [P.e1]);
-    const seen = async () => (await as(db, A.e1, `select message from notifications where message in ('Police verification for SYNTH — not started', 'Today''s figures are not submitted yet') order by message`)).map((r: any) => r.message);
-    expect((await seen()).length).toBe(2);
-    await as(db, A.admin, `select module_set('hr_docs', true)`);
-    expect(await seen()).toEqual(["Today's figures are not submitted yet"]);
-    await db.query(`insert into notifications(person_id, kind, message, link) values ($1, 'data_fix', 'Some of your details need correcting: PAN', '/profile?fix=1')`, [P.e1]);
-    expect((await db.query<any>(`select count(*)::int c from notifications where kind = 'data_fix'`)).rows[0].c).toBe(0);
-    await as(db, A.admin, `select module_set('hr_docs', false)`);
-    expect((await seen()).length).toBe(2);
-  });
-
-  it('the attrition report can be paused like any function', async () => {
-    await as(db, A.admin, `select module_set('people_reports', true)`);
-    expect((await one(A.admin, `select whoami() j`)).j.hidden_pages).toContain('attrition');
-    await as(db, A.admin, `select module_set('people_reports', false)`);
-  });
-});
-
 describe('The activity log keeps real changes only (D-153)', () => {
   it('re-checking an unchanged task writes nothing to the log', async () => {
     const n = async () => (await db.query<any>(`select count(*)::int c from audit_events where table_name = 'tasks' and action = 'update'`)).rows[0].c;
@@ -166,5 +130,32 @@ describe('The activity log keeps real changes only (D-153)', () => {
     expect(await n()).toBe(before);
     await db.query(`select app.task_upsert('assigned', 'task', 'test:noise', $1, $2, 'Changed task', '{"a":1}')`, [P.bm1, P.e1]);
     expect(await n()).toBe(before + 1);
+  });
+});
+
+describe('Data feed for other systems (D-156)', () => {
+  it('Admin creates a key; the feed serves performance data with it, refuses without it, and stops when revoked', async () => {
+    await expectError(as(db, A.hr, `select api_key_create('Dashboard')`), /Only Admin/);
+    const k = (await one(A.admin, `select api_key_create('Dashboard') j`)).j;
+    expect(k.key).toMatch(/^crux_[0-9a-f]{48}$/);
+    const stored = (await db.query<any>(`select key_hash, prefix from api_keys where id = $1`, [k.id])).rows[0];
+    expect(stored.key_hash).not.toContain(k.key.slice(5));                       // only the hash is kept
+    await db.exec(`set role anon`);
+    try {
+      const people = (await db.query<any>(`select api_read($1, 'people') j`, [k.key])).rows[0].j;
+      expect(people.count).toBeGreaterThan(5);
+      expect(Object.keys(people.data[0])).not.toEqual(expect.arrayContaining(['mobile', 'salary', 'aadhaar']));
+      const masters = (await db.query<any>(`select api_read($1, 'masters') j`, [k.key])).rows[0].j;
+      expect(masters.data.branches.length).toBeGreaterThan(0);
+      for (const r of ['daily', 'collections', 'targets', 'kpis', 'scores', 'weekly_reviews', 'changes'])
+        expect((await db.query<any>(`select api_read($1, $2, '2026-10-01', '2026-11-30') j`, [k.key, r])).rows[0].j.resource).toBe(r);
+      await expect(db.query(`select api_read('crux_wrong', 'people')`)).rejects.toThrow(/not valid/);
+      await expect(db.query(`select api_read($1, 'salaries')`, [k.key])).rejects.toThrow(/Unknown resource/);
+      await expect(db.query(`select * from api_keys`)).rejects.toThrow();
+    } finally { await db.exec('reset role'); }
+    await as(db, A.admin, `select api_key_revoke($1)`, [k.id]);
+    await db.exec(`set role anon`);
+    try { await expect(db.query(`select api_read($1, 'people')`, [k.key])).rejects.toThrow(/not valid/); } finally { await db.exec('reset role'); }
+    expect((await one(A.admin, `select api_keys_list() j`)).j[0].uses).toBeGreaterThan(0);
   });
 });

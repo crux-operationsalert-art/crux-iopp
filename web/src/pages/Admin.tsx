@@ -1,51 +1,42 @@
 import { HelpTip } from '../components/HelpTip';
-import { FormEvent, Fragment, useEffect, useMemo, useState } from 'react';
-import { PersonProfile } from '../components/PersonProfile';
-import { Link, useSearchParams } from 'react-router-dom';
+import { FormEvent, Fragment, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { authFn, errText, has, Me, paused, rpc, sb, select, TRAINING } from '../lib/api';
 import { label, money, time } from '../lib/format';
 import { ROLE_NAMES } from '../lib/messages';
-import { Card, Empty, ErrorBox, Kpi, Loading, Tabs, useLoad, Pill } from '../components/ui';
+import { Card, Empty, ErrorBox, Kpi, Loading, Tabs, useLoad } from '../components/ui';
 import { ActivationBanner } from '../components/Onboarding';
 import { KpiAdmin } from '../components/KpiAdmin';
 import { AccessCard } from '../components/AccessCard';
-import { DocCheck } from '../components/DocCheck';
 import { ClientPicker } from '../components/ClientPicker';
 import { BulkUpload } from './BulkUpload';
 import { SendAlert } from './Notifications';
-import { DataIssueList } from '../components/DataIssues';
 import { Icon } from '../components/Icon';
-import { Documents, DOC_TYPES, PoliceVerification } from '../components/Documents';
-import { LettersAdmin } from '../components/LettersAdmin';
 import { DesignationInput } from '../components/Designation';
-import { EmploymentCard, SalaryHistory } from '../components/Employment';
 import TeamPeople, { type P } from './TeamPeople';
 export { ActivationBanner };
 
-type Section = 'functions' | 'people' | 'compliance' | 'doccheck' | 'letters' | 'quality' | 'usage' | 'kpis' | 'access' | 'locations' | 'clients' | 'targets' | 'upload' | 'reopen' | 'close' | 'policy' | 'settings' | 'log';
+type Section = 'functions' | 'api' | 'people' | 'usage' | 'kpis' | 'access' | 'locations' | 'clients' | 'targets' | 'upload' | 'reopen' | 'close' | 'policy' | 'settings' | 'log';
 const SECTIONS: [Section, string, string][] = [
-  ['functions', 'Pause or resume functions', 'Switch whole functions off for everyone (and back on) — nothing is deleted'],
+  ['api', 'Data feed (API)', 'A read-only link and keys for other systems, such as a dashboard, to copy the performance figures'],
+  ['functions', 'Pause or resume functions', 'Switch chat or tasks off for everyone (and back on) — nothing is deleted'],
   ['people', 'People', 'Add people, change roles, who they report to, the locations they head and the clients they work on'],
-  ['compliance', 'HR repository', 'Every person: profile, documents (verify), police verification, salary, partner terms, agreement'],
-  ['doccheck', 'Document check', 'Each uploaded document next to the details recorded from it — compare, correct and validate'],
-  ['quality', 'Data quality', 'Details that are missing or wrong across everyone — chase them to 100% correct'],
   ['usage', 'App usage report', 'How much the team uses CRUX, by person and by hour — view and download to share'],
-  ['letters', 'Letters & salary slips', 'Letter templates, roles and responsibilities, send letters to sign, exit and salary revision letters, past salary slips'],
   ['kpis', 'KPIs', 'The KPI library (add and edit), who holds which KPIs and attributes, and department roll-ups'],
-  ['access', 'Who sees what', 'Per role: whose daily figures, tasks, profiles, pay, documents, scores, KPIs and plans can be opened'],
+  ['access', 'Who sees what', 'Per role: which pages, and whose daily figures, tasks, scores and KPIs can be opened'],
   ['locations', 'Locations & heads', 'Zones, locations, the Zonal Manager and Branch Manager / BA for each location (also per client)'],
-  ['clients', 'Clients & rates', 'Clients, which client is served at which location, per-case rates, BA ratios'],
+  ['clients', 'Clients & rates', 'Clients, which client is served at which location, per-case rates'],
   ['targets', 'Monthly targets', 'Target cases per location and client for each month'],
   ['upload', 'Bulk upload', 'Load many rows at once from Excel'],
   ['reopen', 'Reopen days', 'Let people or whole locations correct closed days (several dates at once) or a locked target month'],
   ['close', 'Month close & backup', 'Checklist before closing a month, close it, download a full backup'],
-  ['policy', 'Leave, holidays & policies', 'Leave types with monthly credits, national and regional holidays, penalty rules (empty until a policy is set)'],
+  ['policy', 'Holidays', 'National and regional holidays — they are not working days'],
   ['settings', 'Settings', 'Working hours, reporting deadline, target lock, report email'],
   ['log', 'Activity log', 'Who changed what, and when'],
 ];
 
-const GROUPS: [string, string[]][] = [['People and HR', ['people', 'compliance', 'doccheck', 'letters', 'policy', 'quality']], ['Performance', ['kpis', 'targets']],
-  ['Business set-up', ['locations', 'clients', 'upload', 'reopen']], ['Control', ['functions', 'access', 'usage', 'close', 'settings', 'log']]];
+const GROUPS: [string, string[]][] = [['People', ['people', 'policy']], ['Performance', ['kpis', 'targets']],
+  ['Business set-up', ['locations', 'clients', 'upload', 'reopen']], ['Control', ['functions', 'access', 'api', 'usage', 'close', 'settings', 'log']]];
 
 export default function Admin({ me }: { me: Me }) {
   const isAdmin = has(me, 'admin');
@@ -77,11 +68,8 @@ export default function Admin({ me }: { me: Me }) {
         {list.length > 1 && <select style={{ width: 230 }} value={cur[0]} onChange={(e) => setSec(e.target.value as Section)} aria-label="Go to another Admin section">{grouped.map(([g, v]) => <optgroup key={g} label={g}>{v.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>)}</select>}
       </div>
       {cur[0] === 'functions' && <Functions />}
+      {cur[0] === 'api' && <ApiAccess />}
       {cur[0] === 'people' && <PeopleAdmin me={me} />}
-      {cur[0] === 'compliance' && <HrRepository me={me} />}
-      {cur[0] === 'doccheck' && <DocCheck />}
-      {cur[0] === 'letters' && <LettersAdmin me={me} />}
-      {cur[0] === 'quality' && <DataQuality me={me} />}
       {cur[0] === 'usage' && <UsageReport />}
       {cur[0] === 'kpis' && <KpiAdmin me={me} />}
       {cur[0] === 'access' && <AccessCard />}
@@ -99,14 +87,13 @@ export default function Admin({ me }: { me: Me }) {
 }
 
 function ClientsAdmin() {
-  const [t, setT] = useState<'clients' | 'services' | 'rates' | 'ratios' | 'types'>('clients');
+  const [t, setT] = useState<'clients' | 'services' | 'rates' | 'types'>('clients');
   return (
     <div className="stack">
-      <Tabs tabs={([['clients', 'Clients'], ['services', 'Client at location'], ['rates', 'Per-case rates'], ['ratios', 'BA ratios & agreements'], ['types', 'Own / partner branch']] as [typeof t, string][]).filter(([k]) => !(k === 'ratios' && (paused(null, 'payroll') || paused(null, 'hr_docs'))))} value={t} onChange={setT} />
+      <Tabs tabs={[['clients', 'Clients'], ['services', 'Client at location'], ['rates', 'Per-case rates'], ['types', 'Own / partner branch']]} value={t} onChange={setT} />
       {t === 'clients' && <ClientsList />}
       {t === 'services' && <Services />}
       {t === 'rates' && <Rates />}
-      {t === 'ratios' && <><Partners /><PartnerAgreements /></>}
       {t === 'types' && <BranchTypes />}
     </div>
   );
@@ -200,8 +187,6 @@ function PersonEditor({ me, p, onClose }: { me: Me; p: P; onClose: () => void })
             <p className="small muted">The change applies from today; history is kept.</p>
           </div>
         </Card>
-        {has(me, 'admin', 'hr_admin') && !paused(me, 'payroll') && <SalaryHistory me={me} personId={p.person_id} partner={x.person.resource_type === 'partner'} />}
-        {!paused(me, 'payroll') && <EmploymentCard personId={p.person_id} />}
         <AssistantProduct me={me} personId={p.person_id} people={x.people} clients={x.clients} roles={x.roles.filter((r: any) => active(r.valid)).map((r: any) => r.role)} onChange={d.reload} />
         <Card title="Locations they head">
           <div className="stack">
@@ -448,6 +433,38 @@ function Functions() {
         </div>))}
       <p className="small muted" style={{ marginBottom: 0 }}>Performance (KPIs, reviews and scores), targets and the daily update are always on.</p>
     </Card>
+  );
+}
+
+const API_URL = `${String(import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/$/, '')}/functions/v1/iopp-api`;
+
+/** Data feed (D-156): one read-only link; each connected system gets its own key, shown once, revocable. */
+function ApiAccess() {
+  const d = useLoad(() => rpc<any[]>('api_keys_list', {}), []);
+  const [name, setName] = useState(''); const [made, setMade] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<unknown>(null);
+  const copy = (t: string) => navigator.clipboard?.writeText(t).catch(() => undefined);
+  return (
+    <div className="stack">
+      <Card title="The link" help="Other systems call this link with their key. It only reads; nothing in the tool can be changed through it.">
+        <div className="row"><code style={{ wordBreak: 'break-all' }}>{API_URL}/&lt;resource&gt;</code><button className="btn sm" onClick={() => copy(API_URL)}>Copy link</button></div>
+        <p className="small" style={{ marginBottom: 4 }}>Send the key in the <code>x-api-key</code> header. Resources: <b>people</b>, <b>masters</b> (zones, branches, clients, KPI library), <b>daily</b> (received, closed, cancelled, revenue, pending by age), <b>collections</b>, <b>targets</b>, <b>kpis</b>, <b>scores</b>, <b>weekly_reviews</b>, <b>changes</b>.</p>
+        <p className="small muted" style={{ margin: 0 }}>Options: <code>from</code> and <code>to</code> (dates, up to 400 days), <code>since</code> (only rows changed after this time — every reply gives <code>next_since</code> for the next call, so calling every minute keeps the other system current), <code>limit</code> (up to 5000) and <code>offset</code>. No salary, identity, contact or chat data is ever served.</p>
+      </Card>
+      <Card title="Keys">
+        {made && <div className="banner ok"><div><b>Copy this key now — it is shown only once.</b></div><div className="row" style={{ marginTop: 6 }}><code style={{ wordBreak: 'break-all' }}>{made}</code><button className="btn sm" onClick={() => copy(made)}>Copy key</button></div></div>}
+        {err ? <div className="banner bad">{errText(err)}</div> : null}
+        <form className="row" style={{ alignItems: 'end' }} onSubmit={async (e) => { e.preventDefault(); setBusy(true); setErr(null);
+          try { const r = await rpc<any>('api_key_create', { p_name: name }); setMade(r.key); setName(''); d.reload(); } catch (x) { setErr(x); } finally { setBusy(false); } }}>
+          <label className="field" style={{ flex: 1 }}>System that will use it<input required value={name} placeholder="e.g. Management dashboard" onChange={(e) => setName(e.target.value)} /></label>
+          <button className="btn primary" disabled={busy}>Create key</button></form>
+        {d.loading ? <Loading rows={2} /> : d.error ? <ErrorBox error={d.error} retry={d.reload} /> : (d.data ?? []).length === 0 ? <Empty>No keys yet.</Empty> :
+          <div className="tablewrap" tabIndex={0}><table><thead><tr><th>System</th><th>Key starts</th><th>Created</th><th>Last used</th><th className="num">Calls</th><th /></tr></thead>
+            <tbody>{(d.data ?? []).map((k: any) => <tr key={k.id}><td><b>{k.name}</b>{k.revoked_at && <span className="pill small" style={{ marginLeft: 6 }}>revoked</span>}</td><td><code>{k.prefix}…</code></td>
+              <td className="small">{time(k.created_at)}{k.created_by ? ` · ${k.created_by}` : ''}</td><td className="small">{k.last_used_at ? time(k.last_used_at) : 'never'}</td><td className="num">{k.uses}</td>
+              <td>{!k.revoked_at && <button className="btn sm" onClick={async () => { try { await rpc('api_key_revoke', { p_id: k.id }); d.reload(); } catch (x) { setErr(x); } }}>Revoke</button>}</td></tr>)}</tbody></table></div>}
+      </Card>
+    </div>
   );
 }
 
@@ -782,157 +799,19 @@ function BranchTypes() {
   );
 }
 
-function Partners() {
-  const branches = useLoad(() => select('branches', 'id,name', (b) => b.order('name')), []);
-  const d = useLoad(() => select('partner_share_rules', 'id,partner_share_pct,crux_share_pct,valid,agreement_ref,reason,branches(name)'), []);
-  const [f, setF] = useState({ branch_id: '', partner: '80', from: '', ref: '', reason: '' });
-  const [err, setErr] = useState<unknown>(null);
-  async function add(e: FormEvent) {
-    e.preventDefault(); setErr(null);
-    const p = Number(f.partner);
-    const { error } = await sb.from('partner_share_rules').insert({ branch_id: f.branch_id, partner_share_pct: p, crux_share_pct: 100 - p,
-      valid: `[${f.from},)`, agreement_ref: f.ref || null, reason: f.reason });
-    if (error) setErr(/exclusion/.test(error.message) ? new Error('This branch already has a ratio for that period. End the old one first.') : error); else d.reload();
-  }
-  return (
-    <Card title="Business Associate ratios (bookkeeping only)">
-      <p className="small muted">Recorded for reference only — not used in any revenue calculation. The first number is the partner / BA share, the second is CRUX (e.g. 80 : 20).</p>
-      <form className="row" style={{ alignItems: 'end' }} onSubmit={add}>
-        <label className="field">Branch<select required value={f.branch_id} onChange={(e) => setF({ ...f, branch_id: e.target.value })}><Opt list={branches.data ?? undefined} /></select></label>
-        <label className="field">Partner % (CRUX gets the rest)<input required type="number" min={0} max={100} step="0.01" value={f.partner} onChange={(e) => setF({ ...f, partner: e.target.value })} /></label>
-        <label className="field">From<input required type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
-        <label className="field">Agreement ref<input value={f.ref} onChange={(e) => setF({ ...f, ref: e.target.value })} /></label>
-        <label className="field">Reason<input required value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
-        <button className="btn primary">Save</button>
-      </form>
-      <ErrorBox error={err} />
-      {d.data && (d.data.length === 0 ? <Empty>No ratios recorded.</Empty> : <table><thead><tr><th>Branch</th><th>Partner : CRUX</th><th>Valid</th><th>Agreement</th></tr></thead>
-        <tbody>{d.data.map((r: any) => <tr key={r.id}><td>{r.branches?.name}</td><td>{Number(r.partner_share_pct)} : {Number(r.crux_share_pct)}</td><td className="small">{r.valid}</td><td className="small">{r.agreement_ref}</td></tr>)}</tbody></table>)}
-    </Card>
-  );
-}
-
-
-/** SOW 6.3: agreement signed / received and the security cheque for each partner (BA) branch. Admin only; audited. */
-function PartnerAgreements() {
-  const br = useLoad(() => select('branches', 'id,name,branch_type', (b) => b.eq('branch_type', 'partner').order('name')), []);
-  const d = useLoad(() => select('partner_agreements', '*'), []);
-  const [edit, setEdit] = useState<any | null>(null);
-  const [err, setErr] = useState<unknown>(null);
-  const row = (id: string) => (d.data ?? []).find((x: any) => x.branch_id === id);
-  async function save(e: FormEvent) {
-    e.preventDefault(); setErr(null);
-    const v = { branch_id: edit.branch_id, agreement_signed: !!edit.agreement_signed, signed_on: edit.signed_on || null, agreement_received: !!edit.agreement_received,
-      received_on: edit.received_on || null, document_link: edit.document_link || null, cheque_received: !!edit.cheque_received,
-      cheque_amount: edit.cheque_received && edit.cheque_amount !== '' && edit.cheque_amount != null ? Number(edit.cheque_amount) : null,
-      cheque_number: edit.cheque_received ? edit.cheque_number || null : null, cheque_bank: edit.cheque_received ? edit.cheque_bank || null : null,
-      note: edit.note || null, updated_at: new Date().toISOString() };
-    const { error } = await sb.from('partner_agreements').upsert(v, { onConflict: 'branch_id' });
-    if (error) setErr(/cheque_number/.test(error.message) ? new Error('Cheque number must be the 6 digits printed on the cheque.') : error); else { setEdit(null); d.reload(); }
-  }
-  const yn = (b: boolean, dt?: string) => (b ? <Pill status="active" text={dt ? `Yes · ${dt}` : 'Yes'} /> : <Pill status="pending" text="No" />);
-  return (
-    <Card title="Partner agreements & security cheques (restricted)">
-      <p className="small muted">Only Admin can change these; Admin, Operations Head and Leadership can see them. Keep the signed agreement in the company drive and paste its link. No bank account numbers are stored.</p>
-      {br.data && (br.data.length === 0 ? <Empty>No branches are marked as partner yet (see “Own / partner branch”).</Empty> : <div className="tablewrap" tabIndex={0}><table>
-        <thead><tr><th>Partner branch</th><th>Agreement signed</th><th>Agreement received</th><th>Security cheque</th><th></th></tr></thead>
-        <tbody>{br.data.map((b: any) => { const r = row(b.id) ?? {}; return <tr key={b.id}><td>{b.name}</td><td>{yn(r.agreement_signed, r.signed_on)}</td>
-          <td>{yn(r.agreement_received, r.received_on)}{r.document_link && <div className="small"><a href={r.document_link} target="_blank" rel="noreferrer">document</a></div>}</td>
-          <td>{r.cheque_received ? <span className="small">{money(r.cheque_amount)} · no. {r.cheque_number ?? '—'} · {r.cheque_bank ?? '—'}</span> : <Pill status="pending" text="Not received" />}</td>
-          <td><button className="btn sm" onClick={() => setEdit({ branch_id: b.id, name: b.name, ...r })}>Edit</button></td></tr>; })}</tbody></table></div>)}
-      {edit && <form className="stack" style={{ marginTop: 12 }} onSubmit={save}>
-        <b>{edit.name}</b>
-        <div className="grid two">
-          <label className="row small" style={{ gap: 6 }}><input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={!!edit.agreement_signed} onChange={(e) => setEdit({ ...edit, agreement_signed: e.target.checked })} /> Agreement signed</label>
-          <label className="field">Signed on<input type="date" value={edit.signed_on ?? ''} onChange={(e) => setEdit({ ...edit, signed_on: e.target.value })} /></label>
-          <label className="row small" style={{ gap: 6 }}><input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={!!edit.agreement_received} onChange={(e) => setEdit({ ...edit, agreement_received: e.target.checked })} /> Signed copy received</label>
-          <label className="field">Received on<input type="date" value={edit.received_on ?? ''} onChange={(e) => setEdit({ ...edit, received_on: e.target.value })} /></label>
-          <label className="field">Document link (https)<input value={edit.document_link ?? ''} onChange={(e) => setEdit({ ...edit, document_link: e.target.value })} /></label>
-          <label className="row small" style={{ gap: 6 }}><input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={!!edit.cheque_received} onChange={(e) => setEdit({ ...edit, cheque_received: e.target.checked })} /> Security cheque received</label>
-          {edit.cheque_received && <>
-            <label className="field">Cheque amount ₹<input type="number" min={0} value={edit.cheque_amount ?? ''} onChange={(e) => setEdit({ ...edit, cheque_amount: e.target.value })} /></label>
-            <label className="field">Cheque number (6 digits)<input inputMode="numeric" maxLength={6} value={edit.cheque_number ?? ''} onChange={(e) => setEdit({ ...edit, cheque_number: e.target.value.replace(/\D/g, '') })} /></label>
-            <label className="field">Bank name<input value={edit.cheque_bank ?? ''} onChange={(e) => setEdit({ ...edit, cheque_bank: e.target.value })} /></label></>}
-          <label className="field">Note<input value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></label>
-        </div>
-        <ErrorBox error={err} />
-        <div className="row"><button className="btn primary">Save</button><button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button></div>
-      </form>}
-    </Card>
-  );
-}
-
-
-function Compliance() {
-  const d = useLoad(async () => ({
-    people: await select('persons', 'id,full_name,mobile,status,resource_type', (b) => b.neq('status', 'exited').order('full_name')),
-    acc: await select('agreement_acceptances', 'person_id,version,accepted_at,typed_name,ip,user_agent'),
-    prof: await select('hr_profiles', '*'),
-    sal: await select('hr_compensation', 'person_id,monthly_gross,effective_from'),
-    ver: await select('settings', 'key,value', (b) => b.eq('key', 'agreement_version')),
-  }), []);
-  const [q, setQ] = useState('');
-  const [show, setShow] = useState<string | null>(null);
-  if (d.loading) return <Loading rows={5} />;
-  if (d.error) return <ErrorBox error={d.error} retry={d.reload} />;
-  const v = String(d.data!.ver.find((x: any) => x.key === 'agreement_version')?.value ?? 'v1').replace(/"/g, '');
-  const rows = d.data!.people.filter((p: any) => p.full_name.toLowerCase().includes(q.toLowerCase())).map((p: any) => ({
-    p, a: d.data!.acc.filter((a: any) => a.person_id === p.id).sort((x: any, y: any) => y.accepted_at.localeCompare(x.accepted_at))[0],
-    h: d.data!.prof.find((h: any) => h.person_id === p.id), s: d.data!.sal.filter((s: any) => s.person_id === p.id).sort((x: any, y: any) => y.effective_from.localeCompare(x.effective_from))[0] }));
-  const signed = rows.filter((r: any) => r.a?.version === v).length, done = rows.filter((r: any) => r.h?.completed_at).length;
-  return (
-    <div className="stack">
-      <Card title={`Agreement ${v}: ${signed} of ${rows.length} signed · profiles complete: ${done} of ${rows.length}`} action={<input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 180 }} aria-label="Search people" />}>
-        <div className="tablewrap" tabIndex={0}><table>
-          <thead><tr><th>Person</th><th>Agreement</th><th>Signed at · from</th><th>Profile</th><th className="num">Salary</th><th></th></tr></thead>
-          <tbody>{rows.map(({ p, a, h, s }: any) => <Fragment key={p.id}>
-            <tr><td><b>{p.full_name}</b><div className="small muted">{p.mobile ?? 'no mobile'} · {p.status === 'invited' ? 'not activated' : p.status}</div></td>
-              <td>{a?.version === v ? <span className="pill ok">Signed {a.version}</span> : a ? <span className="pill warn">Old {a.version}</span> : <span className="pill bad">Not signed</span>}</td>
-              <td className="small">{a ? <>{time(a.accepted_at)} as “{a.typed_name}”<div className="muted">{a.ip || 'address not captured'} · {(a.user_agent ?? '').slice(0, 40)}</div></> : '—'}</td>
-              <td>{h?.completed_at ? <span className="pill ok">Complete</span> : h ? <span className="pill warn">Incomplete</span> : <span className="pill bad">Not started</span>}</td>
-              <td className="num">{p.resource_type === 'partner' ? <span className="small muted">partner</span> : s ? `₹${Number(s.monthly_gross).toLocaleString('en-IN')}` : <span className="pill warn">missing</span>}</td>
-              <td>{h && <button className="btn sm" onClick={() => setShow(show === p.id ? null : p.id)}>{show === p.id ? 'Hide' : 'Profile'}</button>}</td></tr>
-            {show === p.id && h && <tr><td colSpan={6}><div className="grid two small">{Object.entries(h).filter(([k]) => !['person_id', 'updated_at'].includes(k)).map(([k, val]) =>
-              <div key={k}><span className="muted">{label(k)}:</span> {String(val ?? '—')}</div>)}</div></td></tr>}
-          </Fragment>)}</tbody></table></div>
-        <p className="small muted">Full Aadhaar, PAN and bank numbers are in each person's profile (HR / Admin only). To make everyone sign again (e.g. after a policy change), add a new agreement version and change "User agreement version" in Settings.</p>
-      </Card>
-    </div>
-  );
-}
-
 /** Leave types (monthly credit), national / regional holidays and penalty rules. Empty until the owner sets a policy. */
 function Policies() {
-  const lt = useLoad(() => select('leave_types', '*', (b) => b.order('code')), []);
   const hol = useLoad(() => select('holidays', '*', (b) => b.order('holiday_date')), []);
-  const pr = useLoad(() => select('penalty_rules', '*', (b) => b.order('code')), []);
-  const [l, setL] = useState({ code: '', name: '', monthly_credit: '', max_per_year: '', carry_forward_max: '', applies_to: 'all' });
   const [h, setH] = useState({ holiday_date: '', name: '', scope: 'national', state: '' });
   const [err, setErr] = useState<unknown>(null);
   const run = async (fn: () => PromiseLike<{ error: unknown }>, done: () => void) => { setErr(null); const r = await fn(); if (r.error) setErr(r.error); else done(); };
   return (
     <div className="stack">
       <ErrorBox error={err} />
-      <Card title="Leave types and monthly credits">
-        <p className="small muted">No leave policy yet, so this is empty and the app shows leave taken only. Add a type (e.g. Casual leave, 1 day credited per month) when the policy is final; balances will then be credited every month.</p>
-        {lt.data && (lt.data.length === 0 ? <Empty>No leave types.</Empty> : <table><thead><tr><th>Code</th><th>Name</th><th className="num">Credit / month</th><th className="num">Max / year</th><th className="num">Carry forward</th><th>For</th><th>Active</th></tr></thead>
-          <tbody>{lt.data.map((x: any) => <tr key={x.id}><td>{x.code}</td><td>{x.name}</td><td className="num">{x.monthly_credit}</td><td className="num">{x.max_per_year ?? '—'}</td><td className="num">{x.carry_forward_max ?? '—'}</td><td>{label(x.applies_to)}</td>
-            <td><input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={x.active} onChange={(e) => run(() => sb.from('leave_types').update({ active: e.target.checked }).eq('id', x.id), lt.reload)} /></td></tr>)}</tbody></table>)}
-        <form className="row" style={{ alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); run(() => sb.from('leave_types').insert({ code: l.code.trim().toUpperCase(), name: l.name.trim(), monthly_credit: Number(l.monthly_credit || 0),
-          max_per_year: l.max_per_year ? Number(l.max_per_year) : null, carry_forward_max: l.carry_forward_max ? Number(l.carry_forward_max) : null, applies_to: l.applies_to }),
-          () => { setL({ code: '', name: '', monthly_credit: '', max_per_year: '', carry_forward_max: '', applies_to: 'all' }); lt.reload(); }); }}>
-          <label className="field">Code<input required value={l.code} onChange={(e) => setL({ ...l, code: e.target.value })} style={{ width: 90 }} /></label>
-          <label className="field">Name<input required value={l.name} onChange={(e) => setL({ ...l, name: e.target.value })} /></label>
-          <label className="field">Credit / month<input type="number" min={0} step="0.5" value={l.monthly_credit} onChange={(e) => setL({ ...l, monthly_credit: e.target.value })} style={{ width: 110 }} /></label>
-          <label className="field">Max / year<input type="number" min={0} value={l.max_per_year} onChange={(e) => setL({ ...l, max_per_year: e.target.value })} style={{ width: 100 }} /></label>
-          <label className="field">Carry forward<input type="number" min={0} value={l.carry_forward_max} onChange={(e) => setL({ ...l, carry_forward_max: e.target.value })} style={{ width: 110 }} /></label>
-          <label className="field">For<select value={l.applies_to} onChange={(e) => setL({ ...l, applies_to: e.target.value })}><option value="all">Everyone</option><option value="own_employee">Own employees</option><option value="partner">Business Associates</option></select></label>
-          <button className="btn">Add leave type</button></form>
-      </Card>
       <Card title="Holidays — national and regional">
-        <p className="small muted">National holidays apply everywhere; regional holidays apply to locations in that state. Holidays are not working days (no report due, no absence).</p>
-        {hol.data && (hol.data.length === 0 ? <Empty>No holidays entered.</Empty> : <table><tbody>{hol.data.map((x: any) => <tr key={x.id}><td>{x.holiday_date}</td><td>{x.name}</td><td>{x.scope === 'national' || x.scope === 'public' ? 'National' : `Regional · ${x.state ?? ''}`}</td></tr>)}</tbody></table>)}
-        <form className="row" style={{ alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); run(() => sb.from('holidays').insert({ holiday_date: h.holiday_date, name: h.name.trim(), scope: h.scope, state: h.scope === 'regional' ? h.state.trim() : null }),
+        <p className="small muted">Holidays are not working days: no daily update is due, and they do not count towards the score lock on the 3rd working day.</p>
+        {hol.data && (hol.data.length === 0 ? <Empty>No holidays entered.</Empty> : <table><tbody>{hol.data.map((x: any) => <tr key={x.id}><td>{x.holiday_date}</td><td>{x.name}</td><td>{x.scope === 'national' ? 'National' : `Regional · ${x.state ?? ''}`}</td></tr>)}</tbody></table>)}
+        <form className="row" style={{ alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); run(() => sb.from('holidays').insert({ holiday_date: h.holiday_date, name: h.name.trim(), scope: h.scope, state: h.scope === 'regional' ? h.state.trim().toUpperCase() : null }),
           () => { setH({ holiday_date: '', name: '', scope: 'national', state: '' }); hol.reload(); }); }}>
           <label className="field">Date<input type="date" required value={h.holiday_date} onChange={(e) => setH({ ...h, holiday_date: e.target.value })} /></label>
           <label className="field">Name<input required value={h.name} onChange={(e) => setH({ ...h, name: e.target.value })} /></label>
@@ -940,15 +819,9 @@ function Policies() {
           {h.scope === 'regional' && <label className="field">State code<input required placeholder="e.g. MH" value={h.state} onChange={(e) => setH({ ...h, state: e.target.value })} style={{ width: 90 }} /></label>}
           <button className="btn">Add holiday</button></form>
       </Card>
-      <Card title="Penalty rules">
-        <p className="small muted">Record only — no pay effect until an HR/legal-approved policy switches a rule on.</p>
-        {pr.data && <table><tbody>{pr.data.map((x: any) => <tr key={x.id}><td>{x.code}</td><td>{x.description}</td><td className="num">{x.amount != null ? money(x.amount) : '—'}</td><td>{x.financial_enabled ? 'Affects pay' : 'Record only'}</td><td>{x.active ? 'Active' : 'Off'}</td></tr>)}</tbody></table>}
-      </Card>
     </div>
   );
 }
-
-/** Clients, their Product Head (optional) and adding a new client; after adding, one click tells the people who need to know. */
 function ClientsList() {
   const d = useLoad(async () => ({
     clients: await select('clients', 'id,code,name,client_family,active', (b) => b.order('name')),
@@ -1035,154 +908,6 @@ function AssistantProduct({ me, personId, people, clients, roles, onChange }: { 
         <ErrorBox error={err} />{ok && <div className="banner ok" role="status">{ok}</div>}
       </div>
     </Card>
-  );
-}
-
-/** HR repository (HR / Admin): everyone's profile, documents, police verification, salary and partner terms in one place. */
-function HrRepository({ me }: { me: Me }) {
-  const q0 = new URLSearchParams(location.hash.split('?')[1] ?? '');
-  const [t, setT] = useState<'people' | 'partners' | 'police' | 'agreements'>(() => (q0.get('t') === 'police' ? 'police' : 'people'));
-  const d = useLoad(() => rpc<any[]>('hr_repository'), []);
-  const [q, setQ] = useState('');
-  const [kind, setKind] = useState<'all' | 'own' | 'partner' | 'verify'>(() => (q0.get('k') === 'verify' ? 'verify' : 'all'));
-  // opened from a notification (?p=person): that person, open (D-101)
-  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('p'));
-  useEffect(() => { if (open) window.setTimeout(() => document.getElementById('hr-' + open)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 300); }, [d.data]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const all = (d.data ?? []) as any[];
-  const toVerify = (r: any) => Object.values(r.docs ?? {}).reduce((a: number, x: any) => a + (x.n - x.verified - x.rejected), 0) as number;
-  const rows = all.filter((r) => (kind === 'all' || (kind === 'verify' ? toVerify(r) > 0 : (kind === 'partner') === (r.resource_type === 'partner')))
-    && `${r.full_name} ${r.designation ?? ''} ${r.location ?? ''}`.toLowerCase().includes(q.toLowerCase()));
-  // the core set differs: a Business Associate needs the agreement and security cheque, an employee the offer / appointment letter (D-129)
-  const core = ['aadhaar', 'pan', 'address_proof', 'bank', 'qualification'];
-  const needFor = (r: any) => (r.resource_type === 'partner' ? ['partner_agreement', 'security_cheque', ...core] : ['offer_letter', ...core]);
-  return (
-    <div className="stack">
-      <Tabs tabs={[['people', 'People & documents'], ['partners', 'Business Associates checklist'], ['police', 'Police verification'], ['agreements', 'App terms & profiles']]} value={t} onChange={setT} />
-      {t === 'people' && !(me.hidden_pages ?? []).includes('adm_doccheck') && <div className="banner info">To compare an uploaded document with its recorded details side by side, use <Link to="/admin?s=doccheck"><b>Document check</b></Link>.</div>}
-      {t === 'partners' && <PartnerChecklist me={me} />}
-      {t === 'police' && <PoliceVerification me={me} all />}
-      {t === 'agreements' && <Compliance />}
-      {t === 'people' && <Card title={`${rows.length} people`} action={<div className="row">
-        <Tabs tabs={[['all', `All (${all.length})`], ['verify', `To verify (${all.filter((r) => toVerify(r) > 0).length})`], ['own', `CRUX employees (${all.filter((r) => r.resource_type !== 'partner').length})`], ['partner', `Partners / BA (${all.filter((r) => r.resource_type === 'partner').length})`]]} value={kind} onChange={setKind} />
-        <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 180 }} aria-label="Search people" /></div>}>
-        {d.loading ? <Loading rows={5} /> : <ErrorBox error={d.error} retry={d.reload} />}
-        {d.data && <div className="tablewrap" tabIndex={0}><table>
-          <thead><tr><th>Person</th><th>Profile</th><th>Documents</th><th>Police</th><th className="num">Salary</th><th /></tr></thead>
-          <tbody>{rows.map((r) => { const missing = needFor(r).filter((k) => !r.docs?.[k] && !(k === 'offer_letter' && r.docs?.agreement)); const unverified = Object.values(r.docs ?? {}).reduce((a: number, x: any) => a + (x.n - x.verified - x.rejected), 0) as number;
-            return <Fragment key={r.person_id}>
-              <tr id={'hr-' + r.person_id}><td><b>{r.full_name}</b><div className="small muted">{r.designation ?? ''}{r.manager ? ` · reports to ${r.manager}` : ''}{r.location ? ` · ${r.location}` : ''}{r.status === 'invited' ? ' · not activated' : ''}</div></td>
-                <td>{r.profile_complete ? <span className="pill ok">Complete</span> : <span className="pill warn">Incomplete</span>}{r.agreement_signed ? '' : <div><span className="pill bad">App terms not accepted</span></div>}</td>
-                <td className="small">{missing.length ? <span className="pill warn">Missing: {missing.map((k) => DOC_TYPES.find(([x]) => x === k)?.[1]).join(', ')}</span> : <span className="pill ok">Core set on file</span>}
-                  {unverified > 0 && <div><span className="pill info">{unverified} to verify</span></div>}</td>
-                <td><span className={`pill ${r.police === 'verified' || r.police === 'not_required' ? 'ok' : r.police_due < me.today ? 'bad' : 'warn'}`}>{label(r.police)}</span>
-                  {!['verified', 'not_required'].includes(r.police) && <div className="small muted">due {r.police_due}</div>}</td>
-                <td className="num">{r.resource_type === 'partner' ? <span className="small muted">partner</span> : r.salary ? <>{money(r.salary)}<div className="small muted">from {r.salary_from}</div></> : <span className="pill warn">missing</span>}</td>
-                <td><button className="btn sm" onClick={() => setOpen(open === r.person_id ? null : r.person_id)}>{open === r.person_id ? 'Close' : 'Open'}</button></td></tr>
-              {open === r.person_id && <tr><td colSpan={6}><div className="stack">
-                {r.partner && <div className="small">{r.partner.map((x: any, i: number) => <div key={i}><b>Partner · {x.location}</b>: agreement {x.agreement_signed ? `signed ${x.signed_on ?? ''}` : 'not signed'} · security cheque {x.cheque_received ? `received ${money(x.cheque_amount)}` : 'not received'}{x.ratio != null ? ` · partner share ${x.ratio}%` : ''}</div>)}</div>}
-                <PersonProfile me={me} personId={r.person_id} hr onChange={d.reload} />
-                <Documents me={me} personId={r.person_id} title={`Upload a document for ${r.full_name}`} hr uploadOnly onUploaded={d.reload} />
-                <div className="grid two"><EmploymentCard personId={r.person_id} onSaved={d.reload} /><SalaryHistory me={me} personId={r.person_id} partner={r.resource_type === 'partner'} /></div>
-              </div></td></tr>}
-            </Fragment>; })}</tbody></table></div>}
-        <p className="small muted">Salary is visible only to HR, Admin and the person. Managers see the profile (ID numbers masked) and police verification of their team.</p>
-      </Card>}
-    </div>
-  );
-}
-
-/** Business Associates (the partners themselves, not their staff): agreement and security cheque checklist with the papers. */
-function PartnerChecklist({ me }: { me: Me }) {
-  const d = useLoad(() => rpc<any[]>('partner_checklist'), []);
-  const [ed, setEd] = useState<any | null>(null);
-  const [docs, setDocs] = useState<string | null>(null);
-  const [err, setErr] = useState<unknown>(null);
-  const rows = (d.data ?? []) as any[];
-  const yes = (b: boolean) => <span className={`pill ${b ? 'ok' : 'bad'}`}>{b ? 'Yes' : 'No'}</span>;
-  return (
-    <div className="stack">
-      <Card title={`${rows.filter((r) => r.complete).length} of ${rows.length} Business Associate(s) complete`}>
-        <p className="small muted">Complete = agreement signed and received, security cheque received, and the signed agreement and cheque copy uploaded. One row per BA and partner branch.</p>
-        {d.loading ? <Loading rows={3} /> : <ErrorBox error={d.error} retry={d.reload} />}
-        {d.data && (rows.length === 0 ? <Empty>No Business Associates.</Empty> :
-          <div className="tablewrap" tabIndex={0}><table><thead><tr><th>Business Associate</th><th>Branch</th><th>Agreement signed</th><th>Agreement received</th><th>Security cheque</th><th>Papers</th><th /></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.person_id + (r.branch_id ?? '')}>
-              <td><b>{r.full_name}</b>{r.status === 'invited' && <div className="small muted">not activated</div>}{r.complete && <div><span className="pill ok small">Complete</span></div>}</td>
-              <td>{r.branch ?? <span className="muted small">no branch set</span>}</td>
-              <td>{yes(r.agreement_signed)}{r.signed_on ? <div className="small muted">{r.signed_on}</div> : null}</td>
-              <td>{yes(r.agreement_received)}{r.received_on ? <div className="small muted">{r.received_on}</div> : null}</td>
-              <td>{yes(r.cheque_received)}{r.cheque_received && <div className="small muted">{money(r.cheque_amount)} · no. {r.cheque_number ?? '—'} · {r.cheque_bank ?? ''}{r.cheque_date ? ` · ${r.cheque_date}` : ''}</div>}</td>
-              <td className="small">{['partner_agreement', 'security_cheque', 'pan', 'aadhaar', 'cancelled_cheque'].map((k) => <span key={k} className={`pill ${r.docs?.[k] || (k === 'partner_agreement' && r.docs?.agreement) ? 'ok' : 'neutral'} small`}>{DOC_TYPES.find(([x]) => x === k)?.[1] ?? label(k)}</span>)}</td>
-              <td><div className="row"><button className="btn sm" disabled={!r.branch_id} onClick={() => setEd({ ...r })}>Update</button><button className="btn sm" onClick={() => setDocs(docs === r.person_id ? null : r.person_id)}>Papers</button></div></td></tr>)}</tbody></table></div>)}
-      </Card>
-      {ed && <Card title={`${ed.full_name} · ${ed.branch}`}>
-        <div className="grid two">
-          <label className="row small" style={{ gap: 6 }}><input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={ed.agreement_signed} onChange={(e) => setEd({ ...ed, agreement_signed: e.target.checked })} /> Agreement signed</label>
-          <label className="field">Signed on<input type="date" value={ed.signed_on ?? ''} onChange={(e) => setEd({ ...ed, signed_on: e.target.value })} /></label>
-          <label className="row small" style={{ gap: 6 }}><input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={ed.agreement_received} onChange={(e) => setEd({ ...ed, agreement_received: e.target.checked })} /> Signed agreement received by CRUX</label>
-          <label className="field">Received on<input type="date" value={ed.received_on ?? ''} onChange={(e) => setEd({ ...ed, received_on: e.target.value })} /></label>
-          <label className="row small" style={{ gap: 6 }}><input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={ed.cheque_received} onChange={(e) => setEd({ ...ed, cheque_received: e.target.checked })} /> Security cheque received</label>
-          {ed.cheque_received && <>
-            <label className="field">Cheque amount ₹<input type="number" min={1} value={ed.cheque_amount ?? ''} onChange={(e) => setEd({ ...ed, cheque_amount: e.target.value })} /></label>
-            <label className="field">Cheque number (6 digits)<input inputMode="numeric" maxLength={6} value={ed.cheque_number ?? ''} onChange={(e) => setEd({ ...ed, cheque_number: e.target.value.replace(/\D/g, '') })} /></label>
-            <label className="field">Bank<input value={ed.cheque_bank ?? ''} onChange={(e) => setEd({ ...ed, cheque_bank: e.target.value })} /></label>
-            <label className="field">Cheque date<input type="date" value={ed.cheque_date ?? ''} onChange={(e) => setEd({ ...ed, cheque_date: e.target.value })} /></label></>}
-          <label className="field">Note<input value={ed.note ?? ''} onChange={(e) => setEd({ ...ed, note: e.target.value })} /></label>
-        </div>
-        <ErrorBox error={err} />
-        <div className="row"><button className="btn primary sm" onClick={async () => { setErr(null);
-          try { await rpc('set_partner_checklist', { p_branch: ed.branch_id, p: ed }); setEd(null); d.reload(); } catch (e) { setErr(e); } }}>Save</button><button className="btn sm" onClick={() => setEd(null)}>Cancel</button></div>
-      </Card>}
-      {docs && <Documents me={me} personId={docs} title={`Papers · ${rows.find((r) => r.person_id === docs)?.full_name ?? ''}`} hr
-        types={['partner_agreement', 'security_cheque', 'pan', 'aadhaar', 'address_proof', 'cancelled_cheque', 'bank', 'kyc_other', 'other']} />}
-    </div>
-  );
-}
-
-
-/** Data quality (D-104): everyone whose details are missing or wrong, a breakdown by problem, and the ops gaps. */
-function DataQuality({ me }: { me: Me }) {
-  const d = useLoad(() => rpc<any>('data_quality'), []);
-  const ops = useLoad(() => rpc<any>('ops_anomalies', {}), []);
-  const [open, setOpen] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [ok, setOk] = useState('');
-  const [addIfsc, setAddIfsc] = useState(''); const [addName, setAddName] = useState(''); const [bankMsg, setBankMsg] = useState('');
-  const isAdmin = has(me, 'admin');
-  return (
-    <div className="stack">
-      {d.loading ? <Loading rows={4} /> : <ErrorBox error={d.error} retry={d.reload} />}
-      {d.data && <>
-        <Card title={`${d.data.clean} of ${d.data.total_people} people have all details correct`}
-          action={<button className="btn sm primary" disabled={busy} onClick={async () => { setBusy(true); setOk(''); try { const n = await rpc<number>('remind_corrections_now'); setOk(`Reminded ${n} people.`); } finally { setBusy(false); } }}>Remind everyone to fix</button>}>
-          {ok && <div className="banner ok" role="status">{ok}</div>}
-          {(d.data.by_problem ?? []).length === 0 ? <div className="banner ok">Every record is complete and valid.</div> :
-            <div className="chips">{d.data.by_problem.map((p: any) => <span key={p.code} className={`pill ${p.severity === 'high' ? 'bad' : p.severity === 'medium' ? 'warn' : 'neutral'}`}>{p.label}: {p.count}</span>)}</div>}
-        </Card>
-        {(d.data.people ?? []).length > 0 && <Card collapsible defaultOpen={false} title={`${d.data.people.length} ${d.data.people.length === 1 ? 'person' : 'people'} to correct`}>
-          <div className="tablewrap" tabIndex={0}><table><thead><tr><th>Person</th><th>Issues</th><th /></tr></thead>
-            <tbody>{d.data.people.map((r: any) => <Fragment key={r.person_id}>
-              <tr><td><b>{r.full_name}</b><div className="small muted">{r.designation ?? ''}{r.status === 'invited' ? ' · not activated' : ''}</div></td>
-                <td>{r.high > 0 && <span className="pill bad small">{r.high} important</span>} <span className="pill neutral small">{r.n} in all</span></td>
-                <td className="row"><button className="btn sm" onClick={() => setOpen(open === r.person_id ? null : r.person_id)}>{open === r.person_id ? 'Hide' : 'See'}</button>
-                  <Link className="btn sm" to={`/admin?s=compliance&p=${r.person_id}`}>Open profile</Link></td></tr>
-              {open === r.person_id && <tr><td colSpan={3}><DataIssueList issues={r.issues} /></td></tr>}
-            </Fragment>)}</tbody></table></div>
-        </Card>}
-        {ops.data && <Card title="Operational gaps this month" help="Days people were due to report but did not, and figures they flagged as not tallying. Chase the person or reopen the day to correct.">
-          <div className="row"><span className="pill warn">{ops.data.not_reported_count} day(s) not reported</span>
-            <span className="pill neutral">{(ops.data.untallied ?? []).length} line(s) flagged as not tallying</span></div>
-          {(ops.data.not_reported ?? []).length > 0 && <div className="small muted" style={{ marginTop: 8 }}>Not reported: {ops.data.not_reported.slice(0, 12).map((x: any) => `${x.full_name} (${x.date})`).join(', ')}{ops.data.not_reported.length > 12 ? '…' : ''}</div>}
-        </Card>}
-        {isAdmin && <Card title="Add a bank" help="If a genuine bank is missing from the list, add it with its four-letter IFSC code (the first four letters of any IFSC of that bank).">
-          <div className="row" style={{ alignItems: 'end' }}>
-            <label className="field">IFSC code (4 letters)<input value={addIfsc} maxLength={4} onChange={(e) => setAddIfsc(e.target.value.toUpperCase())} style={{ width: 120 }} /></label>
-            <label className="field" style={{ flex: 1 }}>Bank name<input value={addName} onChange={(e) => setAddName(e.target.value)} /></label>
-            <button className="btn primary" disabled={!/^[A-Z]{4}$/.test(addIfsc) || !addName.trim()} onClick={async () => { setBankMsg(''); try { await rpc('add_bank', { p_ifsc_code: addIfsc, p_name: addName.trim() }); setBankMsg(`Added ${addName.trim()}.`); setAddIfsc(''); setAddName(''); } catch (e) { setBankMsg(String((e as Error).message ?? e)); } }}>Add bank</button>
-          </div>{bankMsg && <div className="banner info small" role="status">{bankMsg}</div>}
-        </Card>}
-      </>}
-    </div>
   );
 }
 

@@ -11,70 +11,7 @@ beforeAll(async () => {
   await clock(db, '2026-11-12T12:00:00+05:30');
 });
 
-describe('ID numbers from scanned documents (D-87)', () => {
-  it('validates, stores the full number, and shows it only to the person, HR and Admin', async () => {
-    expect((await db.query<any>(`select app.verhoeff_ok('234567890124') a, app.verhoeff_ok('234567890125') b`)).rows[0]).toEqual({ a: true, b: false });
-    await expectError(as(db, A.e1, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'aadhaar', number: '2345 6789 0125' })]), /not a valid Aadhaar/);
-    await as(db, A.e1, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'aadhaar', number: '2345 6789 0124', name: 'SYNTH Exec One', dob: '1990-01-01' })]);
-    await expectError(as(db, A.e2, `select save_identity($1, $2)`, [P.e2, JSON.stringify({ kind: 'aadhaar', number: '234567890124' })]), /already recorded/);
-    await expectError(as(db, A.e1, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'pan', number: 'ABCDE1234' })]), /not a valid PAN/);
-    await as(db, A.e1, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'pan', number: 'abcpe1234f', name: 'SYNTH EXEC ONE' })]);
-    await expectError(as(db, A.e1, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'bank', number: '12345', ifsc: 'SYNB0000001' })]), /9 to 18 digits/);
-    await expectError(as(db, A.e1, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'bank', number: '123456789012', ifsc: 'SYNB1000001' })]), /IFSC/);
-    const pr = (await as(db, A.e1, `select save_identity($1, $2) j`, [P.e1, JSON.stringify({ kind: 'bank', number: '1234 5678 9012', ifsc: 'sbin0000001', bank_name: 'anything typed is ignored', edited: true })]))[0].j;
-    expect(pr.missing).not.toContain('PAN card (scan)');
-    // someone else cannot record or read the numbers; nobody reads the table directly
-    await expectError(as(db, A.e2, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'pan', number: 'ABCPE1234F' })]), /Only the person, HR or Admin/);
-    await expectError(as(db, A.e1, `select * from hr_identity`), /permission denied/);
-    const own = (await as(db, A.e1, `select person_profile($1) j`, [P.e1]))[0].j;
-    expect([own.identity.aadhaar, own.identity.pan, own.identity.bank_account, own.full_ids]).toEqual(['234567890124', 'ABCPE1234F', '123456789012', true]);
-    const hr = (await as(db, A.hr, `select person_profile($1) j`, [P.e1]))[0].j;
-    expect(hr.identity.aadhaar).toBe('234567890124');
-    const mgr = (await as(db, A.bm1, `select person_profile($1) j`, [P.e1]))[0].j;          // manager: full profile, masked IDs
-    expect([mgr.identity.aadhaar, mgr.identity.pan, mgr.identity.bank_account, mgr.full_ids]).toEqual(['XXXXXXXX0124', 'XXXXXX234F', 'XXXXXXXX9012', false]);
-    expect(mgr.profile.emergency_phone).toBe('9000000000');
-    expect(mgr.identity.bank_source).toBe('edited');                                         // corrected after the scan: HR checks
-    await expectError(as(db, A.e2, `select person_profile($1)`, [P.e1]), /Not permitted/);   // a peer
-    await expectError(as(db, A.e1, `select person_profile($1)`, [P.bm1]), /Not permitted/);  // upwards
-    // the change log keeps who / what / when, never the number
-    const log = await as(db, A.hr, `select kind, source from identity_log where person_id = $1 order by id`, [P.e1]);
-    expect(log.map((r: any) => r.kind)).toEqual(['aadhaar', 'pan', 'bank']);
-    expect(JSON.stringify(await db.query(`select * from audit_events where table_name = 'hr_identity'`).then((r) => r.rows))).not.toContain('234567890124');
-    // payroll export: full account number for HR only
-    expect((await db.query<any>(`select hr_profiles.bank_account_last4 from hr_profiles where person_id = $1`, [P.e1])).rows[0].bank_account_last4).toBe('9012');
-  });
-});
 
-describe('Profile completion and the 3-day deadline (D-88)', () => {
-  it('shows %, keeps the app open for 3 days, then blocks entry until complete', async () => {
-    await db.exec(`update settings set value = '"2026-11-12T00:00:00Z"' where key = 'profile_gate_from'`);
-    await db.query(`update persons set created_at = '2026-11-01T00:00:00Z' where id = $1`, [P.e2]);   // fixed join date, so the test does not depend on today's date
-    const w = (await as(db, A.e2, `select whoami() w`))[0].w;
-    expect(w.profile.pct).toBeGreaterThan(0); expect(w.profile.pct).toBeLessThan(100);
-    expect(w.profile.blocking).toBe(false);
-    expect(w.profile.missing).toEqual(expect.arrayContaining(['Aadhaar card (scan)', 'PAN card (scan)', 'qualification certificate (upload)']));
-    await clock(db, '2026-11-16T12:00:00+05:30');
-    expect((await as(db, A.e2, `select whoami() w`))[0].w.profile.blocking).toBe(true);
-    await expectError(as(db, A.e2, `select * from save_productivity('2026-11-16', '[]'::jsonb)`), /complete your profile/);
-    expect((await as(db, A.admin, `select whoami() w`))[0].w.profile.blocking).toBe(false);   // the Admin account is never locked out
-    // complete it: scans + qualification certificate
-    await as(db, A.e2, `select save_identity($1, $2)`, [P.e2, JSON.stringify({ kind: 'aadhaar', number: '345678901238' })]);
-    await as(db, A.e2, `select save_identity($1, $2)`, [P.e2, JSON.stringify({ kind: 'pan', number: 'XYZPE6789K' })]);
-    await as(db, A.e2, `select save_identity($1, $2)`, [P.e2, JSON.stringify({ kind: 'bank', number: '000123456789', ifsc: 'hdfc0000002' })]);
-    await as(db, A.e2, `select register_document($1, 'qualification', $2, 'degree.pdf', 'application/pdf', 1000)`, [P.e2, `${P.e2}/qualification/x-degree.pdf`]);
-    const w2 = (await as(db, A.e2, `select whoami() w`))[0].w;
-    expect([w2.profile.pct, w2.profile.blocking, w2.profile_missing]).toEqual([100, false, []]);
-    expect((await db.query<any>(`select completed_at is not null c from hr_profiles where person_id = $1`, [P.e2])).rows[0].c).toBe(true);
-    await db.exec(`update settings set value = '"2099-01-01T00:00:00Z"' where key = 'profile_gate_from'`);
-    await clock(db, '2026-11-12T12:00:00+05:30');
-  });
-  it('lists uploaded documents that can still be read for numbers', async () => {
-    await as(db, A.e3, `select register_document($1, 'pan', $2, 'pan.jpg', 'image/jpeg', 1000)`, [P.e3, `${P.e3}/pan/x-pan.jpg`]);
-    expect((await as(db, A.e3, `select doc_type from scannable_documents($1)`, [P.e3])).map((r: any) => r.doc_type)).toEqual(['pan']);
-    expect((await as(db, A.hr, `select count(*)::int n from scannable_documents($1)`, [P.e3]))[0].n).toBe(1);
-    await expectError(as(db, A.bm1, `select * from scannable_documents($1)`, [P.e3]), /Not permitted/);
-  });
-});
 
 describe('Daily updates as client tiles (D-91)', () => {
   it('shows only my scope; validates a client once everyone has reported; reminders and absences only within my team', async () => {
@@ -166,39 +103,6 @@ describe('Salary self-declaration, calculator, PT, reminders (D-92..D-96)', () =
     // other states
     expect((await db.query<any>(`select app.pt_monthly('KA', 30000, 'male', 11) a, app.pt_monthly('DL', 90000, 'male', 11) b, app.pt_monthly('ZZ', 30000, 'male', 11) c`)).rows[0]).toEqual({ a: '150', b: '0', c: null });
   });
-  it('people declare, HR approves, and approval becomes the salary record; Admin can switch it off', async () => {
-    await clock(db, '2026-11-12T12:00:00+05:30');
-    const r = (await as(db, A.e4, `select declare_salary($1) r`, [JSON.stringify({ mode: 'inhand', amount: 35000, pf: true, plb: true, plb_pct: 20 })]))[0].r;
-    expect(r.calc.gross).toBe(40000);
-    expect((await as(db, A.e4, `select my_salary() s`))[0].s.declarations[0].status).toBe('proposed');
-    await expectError(as(db, A.zm2, `select * from salary_declarations_list('proposed')`), /HR \/ Admin only/);   // the manager does not see it
-    await expectError(as(db, A.e4, `select * from salary_declarations`), /permission denied/);
-    const list = await as(db, A.hr, `select * from salary_declarations_list('proposed') where person_id = $1`, [P.e4]);
-    await expectError(as(db, A.hr, `select decide_salary_declaration($1, false)`, [list[0].id]), /reason/);
-    await as(db, A.hr, `select decide_salary_declaration($1, true, 'Checked with offer letter')`, [list[0].id]);
-    const s = (await as(db, A.e4, `select my_salary() s`))[0].s;
-    expect([Number(s.current.monthly_gross), s.declarations[0].status]).toEqual([40000, 'approved']);
-    expect((await db.query<any>(`select plb_opted, plb_pct::int p from hr_profiles where person_id = $1`, [P.e4])).rows[0]).toEqual({ plb_opted: true, p: 20 });
-    await db.exec(`update settings set value = 'false' where key = 'salary_self_service'`);
-    await expectError(as(db, A.e4, `select declare_salary($1)`, [JSON.stringify({ mode: 'ctc', amount: 500000 })]), /switched off/);
-    await db.exec(`update settings set value = 'true' where key = 'salary_self_service'`);
-    await expectError(as(db, A.ba1, `select declare_salary($1)`, [JSON.stringify({ mode: 'ctc', amount: 500000 })]), /monthly claim/);
-  });
-  it('sends profile / salary reminders five times a day and install reminders to browser users', async () => {
-    const n = (await db.query<any>(`select app.people_reminders(true) n`)).rows[0].n;
-    expect(n).toBeGreaterThan(0);
-    expect((await db.query<any>(`select app.people_reminders(true) n`)).rows[0].n).toBe(0);                // not twice for the same slot
-    const msg = (await as(db, A.e1, `select message from notifications where kind = 'profile' order by created_at desc limit 1`))[0].message;
-    expect(msg).toMatch(/Your profile is \d+% complete/);
-    await as(db, A.e1, `select report_client(false, false, 'test')`);
-    await clock(db, '2026-11-12T11:10:00+05:30');
-    await db.query(`select app.people_reminders()`);
-    expect((await as(db, A.e1, `select count(*)::int n from notifications where kind = 'install'`))[0].n).toBe(1);
-    await as(db, A.e1, `select report_client(true, true, 'test')`);
-    await clock(db, '2026-11-12T17:10:00+05:30');
-    await db.query(`select app.people_reminders()`);
-    expect((await as(db, A.e1, `select count(*)::int n from notifications where kind = 'install'`))[0].n).toBe(1);   // installed now: no more
-  });
 });
 
 describe('Journey and chat (D-97..D-99)', () => {
@@ -260,21 +164,7 @@ describe('Journey and chat (D-97..D-99)', () => {
 });
 
 describe('No dead ends: verify flow and deep links (D-101)', () => {
-  it('HR confirms a scan-corrected number; managers cannot; documents carry ids', async () => {
-    const before = (await as(db, A.hr, `select person_profile($1) j`, [P.e1]))[0].j;
-    expect(before.identity.bank_source).toBe('edited');
-    await expectError(as(db, A.bm1, `select confirm_identity($1, 'bank')`, [P.e1]), /Only HR/);
-    await as(db, A.hr, `select confirm_identity($1, 'bank')`, [P.e1]);
-    const after = (await as(db, A.hr, `select person_profile($1) j`, [P.e1]))[0].j;
-    expect(after.identity.bank_source).toBe('hr');
-    await expectError(as(db, A.hr, `select confirm_identity($1, 'passport')`, [P.e1]), /Unknown/);
-    const mgr = (await as(db, A.bm1, `select person_profile($1) j`, [P.e1]))[0].j;
-    for (const d of mgr.documents) expect(d.path ?? null).toBeNull();       // managers never get file paths
-  });
-  it('notifications link to the exact task / person', async () => {
-    await as(db, A.e1, `select save_identity($1, $2)`, [P.e1, JSON.stringify({ kind: 'pan', number: 'ABCPE1234F', edited: true })]);
-    const l = await db.query<any>(`select link from notifications where kind = 'hr_document' order by created_at desc, id desc limit 1`);
-    expect(l.rows[0].link).toBe('/admin?s=compliance&p=' + P.e1);
+  it('notifications link to the exact task', async () => {
     const f = (await db.query<any>(`select pg_get_functiondef('app.notify_on_task()'::regprocedure) f`)).rows[0].f;
     expect(f).toContain("'/tasks?id=' || new.id");
   });

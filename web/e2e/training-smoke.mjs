@@ -43,7 +43,7 @@ try {
   await as('Branch Manager — Rahul'); await go('#/team', ["Today's review", 'Rohan Patil (Demo)'], 'bm-team');
   await as('National Head'); await go('#/reports', ['Zonal Tracker', 'Pune (Demo)'], 'nh-reports');
   await as('Executive — Ritika'); await go('#/', ['Good'], 'collections-home');
-  await as('Admin'); await go('#/admin', ['People and HR', 'Pause or resume functions'], 'admin');
+  await as('Admin'); await go('#/admin', ['Pause or resume functions', 'Data feed (API)'], 'admin');
 } catch (e) { out.fails.push('fatal: ' + String(e.message).slice(0, 300)); }
 finally { await browser.close(); srv.kill(); }
 if (out.outside.length) out.fails.push(`${out.outside.length} request(s) left the browser: ${out.outside.slice(0, 3).join(', ')}`);

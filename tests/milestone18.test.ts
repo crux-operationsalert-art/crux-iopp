@@ -12,7 +12,7 @@ beforeAll(async () => { db = await freshDb(); await seed(db); await clock(db, '2
 describe('Complete menu card (D-124)', () => {
   it('lists every page by section and hides nothing to start with', async () => {
     const c = (await as(db, A.admin, `select access_card() j`))[0].j;
-    expect(c.pages.length).toBe(27);
+    expect(c.pages.length).toBe(17);   // D-155: HR, attendance, payroll and letters pages removed
     expect([...new Set(c.pages.map((p: any) => p.section))]).toEqual(['My work', 'Team', 'Reports', 'Admin']);
     expect(c.pages.find((p: any) => p.key === 'page:adm_people').base_roles).toEqual(['hr_admin', 'admin']);
     expect(c.areas.length).toBe(8);
@@ -20,21 +20,20 @@ describe('Complete menu card (D-124)', () => {
   });
 
   it('hiding a page for a role hides it for that role only, and the server refuses it too', async () => {
-    await set('tasks', 'executive', 'self'); await set('chat', 'executive', 'self'); await set('payroll', 'executive', 'self');
-    expect(await hidden(A.e1)).toEqual(['chat', 'tasks', 'payroll']);
+    await set('tasks', 'executive', 'self'); await set('chat', 'executive', 'self'); await set('targets', 'executive', 'self');
+    expect(await hidden(A.e1)).toEqual(['chat', 'tasks', 'targets']);
     expect(await hidden(A.bm1)).toEqual([]);
     await expectError(as(db, A.e1, `select * from my_tasks()`), /turned off for your role/);
     await as(db, A.bm1, `select * from my_tasks()`);
-    await set('tasks', 'executive', 'all'); await set('chat', 'executive', 'all'); await set('payroll', 'executive', 'all');
+    await set('tasks', 'executive', 'all'); await set('chat', 'executive', 'all'); await set('targets', 'executive', 'all');
     await as(db, A.e1, `select * from my_tasks()`);
   });
 
   it('Admin sections can be hidden from HR, and another role of the same person does not bring them back', async () => {
-    await set('adm_compliance', 'hr_admin', 'self'); await set('adm_usage', 'hr_admin', 'self');
-    expect(await hidden(A.hr)).toEqual(['adm_compliance', 'adm_usage']);
-    await expectError(as(db, A.hr, `select hr_repository()`), /turned off for your role/);
+    await set('adm_people', 'hr_admin', 'self'); await set('adm_usage', 'hr_admin', 'self');
+    expect(await hidden(A.hr)).toEqual(['adm_people', 'adm_usage']);
     await db.query(`insert into role_assignments(person_id, role, valid) values ($1, 'manager', '[2026-01-01,)')`, [P.hr]);
-    expect(await hidden(A.hr)).toEqual(['adm_compliance', 'adm_usage']);       // "manager" does not carry Admin sections
+    expect(await hidden(A.hr)).toEqual(['adm_people', 'adm_usage']);       // "manager" does not carry Admin sections
     await set('adm_log', 'auditor', 'self');
     expect(await hidden(A.auditor)).toEqual(['adm_log']);
   });

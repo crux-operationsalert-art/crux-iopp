@@ -76,8 +76,8 @@ await db.exec(`
   update settings set value = '"2099-01-01T00:00:00Z"' where key = 'profile_gate_from';
   insert into settings(key, value, description) values
     ('company_name', '"Demo Risk Services Pvt Ltd (Training)"', 'training'), ('company_place', '"Training"', 'training'),
-    ('company_address', '"1 Example Road, Training City 400 000"', 'training'), ('letter_signatory_name', '"Training Director (Demo)"', 'training'),
-    ('letter_signatory_title', '"Director"', 'training'), ('legal_jurisdiction', '"Training City"', 'training')
+    ('company_address', '"1 Example Road, Training City 400 000"', 'training'),
+    ('legal_jurisdiction', '"Training City"', 'training')
   on conflict (key) do update set value = excluded.value;
   insert into zones(id,code,name) values ('${Z.west}','DW','West (Demo)'),('${Z.south}','DS','South (Demo)');
   insert into branches(id,code,name,branch_type,state) values
@@ -168,26 +168,11 @@ for (const [k, bs] of [['k1', [B.pune, B.nashik]], ['k2', [B.blr, B.chennai]]])
   for (const b of bs) for (const r of (await db.query(`select distinct client_id from client_locations where branch_id = $1`, [b])).rows)
     await db.query(`insert into location_heads(branch_id,client_id,person_id,head_role,valid) values ($1,$2,$3,'branch_head','[2025-01-01,)')`, [b, r.client_id, P[k]]);
 await db.exec(`
-  insert into hr_profiles(person_id, date_of_birth, joining_date, current_address, permanent_address, city, state, pincode, emergency_name,
-    emergency_relation, emergency_phone, pan_last4, aadhaar_last4, bank_name, bank_ifsc, bank_account_last4, highest_qualification, firm_name, completed_at)
-  select id, '1992-04-01', '2024-06-01', '1 Example Road', '1 Example Road', 'Training City', 'MH', '400000', 'Demo Contact', 'Sibling', '9000000000',
-    '0000', '0000', 'Demo Bank', 'DEMO0000001', '0000', 'Graduate', case when resource_type = 'partner' then 'Demo Partner Firm' end, now() from persons;
-  insert into agreement_acceptances(person_id, version, typed_name, body_md5) select id, 'v1', full_name, 'training' from persons;
-  -- invented identity numbers (right format, belong to nobody); two people are left incomplete so the follow-ups show
-  insert into person_documents(person_id, doc_type, storage_path, file_name, mime, size_bytes)
-  select id, 'qualification', 'training/' || id || '/degree.pdf', 'degree.pdf', 'application/pdf', 1000 from persons where id not in ('${id(32)}', '${id(34)}');
-  insert into hr_identity(person_id, aadhaar_number, aadhaar_name, aadhaar_source, pan_number, pan_name, pan_source, bank_account_number, bank_ifsc, bank_name, bank_holder, bank_source)
-  select id, '9' || lpad((row_number() over (order by id))::text, 11, '0'), full_name, 'hr',
-         'DEM' || 'P' || 'D' || lpad((row_number() over (order by id))::text, 4, '0') || 'Z', full_name, 'hr',
-         '10000000' || lpad((row_number() over (order by id))::text, 4, '0'), 'DEMO0000001', 'Demo Bank', full_name, 'hr'
-    from persons where id not in ('${id(32)}', '${id(34)}');`);
+  insert into hr_profiles(person_id, joining_date) select id, '2024-06-01' from persons;
+  insert into agreement_acceptances(person_id, version, typed_name, body_md5) select id, 'v1', full_name, 'training' from persons;`);
 
-// ------------------------------------------------------------------ salaries, targets and scorecards
+// ------------------------------------------------------------------ targets and scorecards
 await clock(at(START, '10:00'));
-const gross = { executive: 22000, bm: 45000, zm: 75000, ba: 0, ea: 35000, hr_admin: 60000, auditor: 70000, collections_head: 65000, ops_head: 120000, leadership: 200000, admin: 80000 };
-for (const [k, , , role, , , , res] of people)
-  if (res !== 'partner' && gross[role]) await as(A.hr, `select set_salary($1,$2,$3,'training data')`, [P[k], gross[role] + int(0, 6) * 1000, START], 'salary');
-
 for (const m of [START, month0(TODAY)]) {
   await clock(at(m, '10:00'));
   await as(A.admin, `select * from set_target($1,'revenue','zone',$2,$3)`, [m, 900000, Z.west], 'target zone');
@@ -275,7 +260,7 @@ for (const [m, k] of managed) {
   }
 }
 
-// ------------------------------------------------------------------ today: tasks, chat, attendance, a letter
+// ------------------------------------------------------------------ today: tasks and chat
 await clock(at(TODAY, '11:30'));
 await as(A.bmpune, `select assign_task($1::uuid[],$2,$3,$4)`, [`{${P.p1},${P.p2}}`, 'Close all cases older than 2 days', 'Demo Bank Pune — list shared in chat.', addDays(TODAY, 2)], 'task');
 await as(A.zmw, `select assign_task($1::uuid[],$2,$3,$4)`, [`{${P.bmpune}}`, 'Review quality audit findings with the team', null, addDays(TODAY, 3)], 'task');
@@ -286,10 +271,6 @@ if (thread?.[0]?.t) {
   await as(A.bmpune, `select chat_send($1,$2)`, [t, 'Rohan, please update the pending Demo Bank cases by 4 pm.'], 'chat send');
   await as(A.p1, `select chat_send($1,$2)`, [t, 'Sure, 3 are closed already — the rest by 4.'], 'chat send');
 }
-for (const k of ['p1', 'p2', 'p3', 'b1', 'b2', 'c1']) await as(A[k], `select self_check_in(null)`, [], 'check in');
-await as(A.p4, `select request_leave($1,$2,'planned','personal','Family function')`, [addDays(TODAY, 3), addDays(TODAY, 4)], 'leave');
-await as(A.hr, `select letter_issue($1,'appointment','Appointment letter',$2,true)`,
-  [P.p4, '# Appointment\n\nThis is a sample appointment letter for training. All details are made up.'], 'letter');
 
 // what the training page needs to show and switch between
 await clock(at(TODAY, '17:00'));

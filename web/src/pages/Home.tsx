@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
-import { entersFigures, Me, pageOff, paused, rpc, select, sb } from '../lib/api';
+import { entersFigures, Me, pageOff, rpc, select, sb } from '../lib/api';
 import { label, time } from '../lib/format';
-import { MyAttendance } from './Attendance';
 import Performance from './Performance';
 import { TeamTable } from './Targets';
 import CollectionsPerf from './Collections';
@@ -11,8 +10,6 @@ import { PerfOrProduct } from './Products';
 import { Card, Empty, ErrorBox, Loading, Pill, useLoad } from '../components/ui';
 import { JourneyCard, TodayHero, useJourney } from '../components/Journey';
 import { Icon } from '../components/Icon';
-import { MyDataIssues } from '../components/DataIssues';
-import { CommitmentCard } from '../components/Commitment';
 import { MyScorecard } from '../components/MyScorecard';
 
 export default function Home({ me }: { me: Me }) {
@@ -35,10 +32,7 @@ export default function Home({ me }: { me: Me }) {
       {!!me.ea_for?.length && <div className="banner info">You are Executive Assistant to <b>{me.ea_for.join(', ')}</b>: you see what they see (read only) and can assign tasks on their behalf from Tasks.</div>}
       {!pageOff(me, 'tasks') && <TaskStrip me={me} />}
       <PermissionCard me={me} />
-      {!paused(me, 'hr_docs') && <MyDataIssues />}
       {me.has_kpis && !pageOff(me, 'kpis') && <MyScorecard />}
-      {entersFigures(me) && !pageOff(me, 'plan') && <CommitmentCard me={me} />}
-      {entersFigures(me) && !pageOff(me, 'attendance') && <Card><MyAttendance me={me} compact /></Card>}
       {j.data && <JourneyCard j={j.data} />}
 
       {me.manages_operations && (

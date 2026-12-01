@@ -19,10 +19,9 @@ export function AccessCard() {
   const [busy, setBusy] = useState(''); const [err, setErr] = useState<unknown>(null);
   if (d.loading && !d.data) return <Loading rows={4} />;
   if (d.error || !d.data) return <ErrorBox error={d.error} retry={d.reload} />;
-  // paused functions are not shown here at all (D-150): their pages, and the salary / document / profile data they hold
+  // paused functions are not shown here (D-150); salary, documents, personal profiles and day plans left the tool (D-155)
   const off = (mods.data ?? []).filter((m) => m.paused).flatMap((m) => (m.page_keys ?? []).map((k) => 'page:' + k));
-  const pausedKey = (k: string) => (mods.data ?? []).some((m: any) => m.paused && m.key === k);
-  const offAreas = [...(pausedKey('payroll') ? ['pay'] : []), ...(pausedKey('hr_docs') ? ['documents', 'profiles'] : []), ...(pausedKey('plan') ? ['plans'] : [])];
+  const offAreas = ['pay', 'documents', 'profiles', 'plans'];
   const { roles, rules } = d.data; const areas = d.data.areas.filter((a) => !offAreas.includes(a.key)); const pages = (d.data.pages ?? []).filter((p) => !off.includes(p.key));
   const rule = (a: string, r: string) => rules.find((x) => x.area === a && x.role === r);
   const cur = roles.find((r) => r.code === role)!;

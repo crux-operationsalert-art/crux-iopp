@@ -35,8 +35,8 @@ describe('Access card (D-121)', () => {
     expect(await sees(A.admin, P.e4)).toBe(true);
     const card = (await as(db, A.admin, `select access_card() j`))[0].j;
     expect(card.areas.length).toBe(8);
-    expect(card.rules.length).toBe(35 * 13);
-    expect(card.pages.length).toBe(27);
+    expect(card.rules.length).toBe(25 * 13);   // D-155: 10 pages removed
+    expect(card.pages.length).toBe(17);
     await expectError(as(db, A.hr, `select access_card()`), /Only Admin/);
   });
 

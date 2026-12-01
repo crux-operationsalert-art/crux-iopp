@@ -81,8 +81,9 @@ const R = {
       { kpi_id: 'L2', name: 'Quality Errors – Rate %', unit: '%', department: 'Operations', description: 'Reports returned for errors.', auto: false, cadence: 'monthly', higher_better: false, recommended: true }],
     attributes: [], attribute_library: [{ id: 'at1', name: 'Ownership & Accountability', description: 'Takes responsibility for results.', recommended: true }, { id: 'at2', name: 'Quality of Work', description: 'Accurate work.', recommended: true }] },
   scorecard_save: { ok: true }, self_score_attrs: { ok: true }, save_score_attrs: { ok: true }, kpi_custom_add: { kpi_id: null, name: 'Vendor Bills Checked – Volume', unit: 'nos', higher_better: true, exists: false },
-  modules_list: [{ key: 'attendance', label: 'Attendance & leave', description: 'Marking attendance.', paused: false, pages: ['Attendance & leave'] },
-    { key: 'payroll', label: 'Payroll, pay statements & penalties', description: 'Salary declaration.', paused: true, pages: ['Payroll'], updated_at: iso('09:00'), updated_by: 'SYNTH Admin' }],
+  api_keys_list: [{ id: 'k1', name: 'Management dashboard', prefix: 'crux_1a2b3c4d', created_at: iso('09:00'), created_by: 'SYNTH Admin', last_used_at: iso('10:00'), uses: 42, revoked_at: null }],
+  modules_list: [{ key: 'tasks', label: 'Tasks', description: 'Tasks and follow-ups.', paused: false, pages: ['Tasks'] },
+    { key: 'chat', label: 'Chat', description: 'One-to-one, team and task chats.', paused: true, pages: ['Chat'], updated_at: iso('09:00'), updated_by: 'SYNTH Admin' }],
   module_set: { ok: true, paused: false, tasks_closed: 0 },
   scorecard_defaults: { auto: false, departments: [{ department: 'Operations', kpis: [{ kpi_id: 'd1', name: 'Target Achievement – Rate %', target: 80, higher_better: true, auto: true },
       { kpi_id: 'd2', name: 'Cases Closed Beyond TAT (over 2 days) – Rate %', target: 5, higher_better: false, auto: false }, { kpi_id: 'd3', name: 'Average Quality Score – Rate %', target: 98, higher_better: true, auto: false }],
@@ -336,7 +337,7 @@ try {
         if (v.length) a11y.push(`${vp.name} ${name}: ${v.join(', ')}`);
       }
     };
-    await go('/', 'home', [/Send today's update|Finish and send|View my update/, 'Attendance today', 'Needs attention', 'Performance —', 'Projected month end', 'Stakeholders (Zonal Manager groups)',
+    await go('/', 'home', [/Send today's update|Finish and send|View my update/, 'Needs attention', 'Performance —', 'Projected month end', 'Stakeholders (Zonal Manager groups)',
       'Revenue — what makes it up', 'Pending now', 'average 2.4 days', 'Collections — what makes it up', 'By person (each with their team)', 'People behind the numbers']);
     // collapse/expand on a big card (D-112): a collapsed card hides its body until opened
     if (await page.getByText('Revenue per man-hour').first().isVisible().catch(() => false)) fails.push(`${vp.name} deep card not collapsed by default`);
@@ -345,42 +346,18 @@ try {
     await go('/chat', 'chat', ['Chat', 'New chat', 'Need help', 'SYNTH Ravi']);
     if (!(await page.locator('.hubtabs a', { hasText: 'Tasks' }).isVisible())) fails.push(`${vp.name} chat & tasks tabs missing`);
     if (await page.locator('.fab').count()) fails.push(`${vp.name} floating chat button shows on the chat page itself`);
-    await page.goto('http://localhost:4319/#/profile'); await page.waitForTimeout(500);
+    await page.goto('http://localhost:4319/#/about'); await page.waitForTimeout(500);
     if (!(await page.locator('.fab').isVisible())) fails.push(`${vp.name} floating chat button missing`);
     await page.locator('.fab').click(); await page.waitForTimeout(400);
     if (!page.url().includes('#/chat')) fails.push(`${vp.name} floating chat button does not open chat`);
     await go('/about', 'about', ['About', 'SYNTH Company', 'Your data', 'understand adoption', 'cannot see other apps', 'Permissions the app asks for', 'Notifications']);
-    await go('/plan', 'plan', ['Check in & plan', "I'm at work", "How I'm doing", 'Open My day']);
     await go('/reviews', 'reviews', ['Reviews & scores', 'My review', 'Submit self-review', 'Everyone — monthly scores']);
-    // My letters & salary slips (D-131, D-132): read, sign with a drawn signature, download the PDFs
-    await go('/letters', 'letters', ['My letters & salary slips', 'Appointment letter', 'Waiting for signature', 'Salary revision letter', 'Signed']);
-    await page.getByRole('button', { name: /Appointment letter/ }).first().click(); await page.waitForTimeout(600);
-    for (const t of ['SYNTH Crux Pvt. Ltd.', 'Ref: CRUX/APP/2026/0001', 'Private and confidential', 'Annexure B', 'Monthly gross salary', 'Accept and sign', 'Type your full name', 'I do not accept']) if (!(await page.getByText(t).first().isVisible().catch(() => false))) fails.push(`${vp.name} letter view: missing "${t}"`);
-    if (!(await page.getByRole('button', { name: 'Sign and accept' }).isDisabled())) fails.push(`${vp.name} letter can be signed without a signature`);
-    await page.getByRole('checkbox').first().check(); await page.getByLabel('Type your full name').fill('SYNTH Asha');
-    { const c = page.locator('.sigpad canvas'); await c.scrollIntoViewIfNeeded(); const b = await c.boundingBox();
-      await page.mouse.move(b.x + 20, b.y + 40); await page.mouse.down(); for (let i = 1; i <= 12; i++) await page.mouse.move(b.x + 20 + i * 12, b.y + 40 + (i % 2) * 30); await page.mouse.up(); }
-    await page.waitForTimeout(200);
-    if (await page.getByRole('button', { name: 'Sign and accept' }).isDisabled()) fails.push(`${vp.name} drawn signature not captured`);
-    { const dl = page.waitForEvent('download', { timeout: 15000 }).catch(() => null); await page.getByRole('button', { name: 'Download PDF' }).first().click(); const f = await dl;
-      if (!f) fails.push(`${vp.name} letter PDF did not download`); else { const pth = await f.path(); const fs = await import('node:fs'); const buf = fs.readFileSync(pth);
-        if (buf.subarray(0, 5).toString() !== '%PDF-' || buf.length < 3000) fails.push(`${vp.name} letter PDF looks wrong (${buf.length} bytes)`); if (vp.name === 'desktop') fs.copyFileSync(pth, `${OUT}sample-letter.pdf`); } }
-    await page.getByRole('button', { name: 'Sign and accept' }).click(); await page.waitForTimeout(400);
-    if (!calls.includes('letter_sign')) fails.push(`${vp.name} letter_sign not called`);
-    await page.getByRole('button', { name: 'Back to the list' }).click(); await page.waitForTimeout(300);
-    await page.getByRole('tab', { name: 'Salary slips', exact: true }).click(); await page.waitForTimeout(400);
-    for (const t of ['April 2026', '₹23,300']) if (!(await page.getByText(t).first().isVisible().catch(() => false))) fails.push(`${vp.name} salary slips: missing "${t}"`);
-    { const dl = page.waitForEvent('download', { timeout: 15000 }).catch(() => null); await page.getByRole('button', { name: 'Download PDF' }).first().click(); const f = await dl;
-      if (!f) fails.push(`${vp.name} salary slip PDF did not download`); else { const pth = await f.path(); const fs = await import('node:fs'); const buf = fs.readFileSync(pth);
-        if (buf.subarray(0, 5).toString() !== '%PDF-' || buf.length < 3000) fails.push(`${vp.name} salary slip PDF looks wrong`); if (vp.name === 'desktop') fs.copyFileSync(pth, `${OUT}sample-slip.pdf`); } }
     await go('/kpis', 'kpis', ['Reviews & scores', 'KPIs & attributes', 'Finance', 'Invoices processed', 'Planned', 'My attributes', 'How KPIs work here', 'Set KPIs & attributes', "My team's KPIs", 'SYNTH Ravi']);
     await page.getByRole('button', { name: 'Set up' }).first().click(); await page.waitForTimeout(800);
     for (const c of ['Quality Errors – Rate %', 'automatic', 'fits this role', 'Quality of Work', "Add a KPI that isn't listed"]) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} scorecard setup missing ${c}`);
     await page.screenshot({ path: `${OUT}${vp.name}-scorecard.png`, fullPage: true });
     await go('/chat?t=t1', 'chat-thread', ['Is the 13 right?', 'Online']);
-    await go('/chat?t=help', 'chat-help', ['CRUX Help', 'How do I apply for leave?', 'Desks you look after']);
-    await page.getByRole('button', { name: 'How do I apply for leave?' }).first().click(); await page.waitForTimeout(300);
-    if (!(await page.getByText(/Request leave, choose dates/).first().isVisible().catch(() => false))) fails.push(`${vp.name} help answer missing`);
+    await go('/chat?t=help', 'chat-help', ['CRUX Help', 'Desks you look after']);
     await page.locator('#help-input').fill('my salary bill reimbursement is pending with accounts'); await page.locator('#help-input').press('Enter'); await page.waitForTimeout(300);
     await page.getByRole('button', { name: 'HR', exact: true }).last().click(); await page.waitForTimeout(300);
     if (!(await page.getByText(/Goes to: SYNTH HR \(on leave\)/).first().isVisible().catch(() => false))) fails.push(`${vp.name} help routing missing`);
@@ -405,20 +382,6 @@ try {
     await page.getByRole('tab', { name: 'My team', exact: true }).first().click(); await page.waitForTimeout(800);
     await page.getByRole('tab', { name: 'Partner branches', exact: true }).click(); await page.waitForTimeout(600);
     if (!(await page.getByText('· partner branches').first().isVisible().catch(() => false))) fails.push(`${vp.name} own/partner switch missing`);
-    await go('/payroll', 'payroll', ['Payroll', 'With managers for review', 'In hand to deposit', 'SYNTH Ravi', 'Approve and lock', 'Download CRUX payroll for Accounts']);
-    await page.getByRole('button', { name: 'Details' }).first().click(); await page.waitForTimeout(400);
-    for (const c of ['Earned gross', 'PF — employee 12%', 'PF — employer 12% (part of salary)', 'In hand (to be deposited)', 'Correct unpaid days']) if (!(await page.getByRole('dialog').getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} payroll statement missing ${c}`);
-    await page.getByRole('button', { name: 'Close', exact: true }).click(); await page.waitForTimeout(200);
-    await page.getByRole('tab', { name: /Incentives, deductions/ }).click(); await page.waitForTimeout(400);
-    for (const c of ['Top closures', 'Approve', 'Reject']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} payroll proposals missing ${c}`);
-    await page.getByRole('tab', { name: /How it is worked out/ }).click(); await page.waitForTimeout(300);
-    if (!(await page.getByText(/at most ₹3,000 each/).first().isVisible().catch(() => false))) fails.push(`${vp.name} payroll rules missing`);
-    await go('/attendance', 'attendance-calendar', ['Team attendance — month', 'SYNTH Asha', 'Confirm day']);
-    await page.locator('button.calcell').nth(2).click(); await page.waitForTimeout(300);
-    if (!(await page.getByText(/Auto from the daily report/).isVisible().catch(() => false))) fails.push(`${vp.name} calendar edit missing`);
-    await go('/team?v=hr', 'team-hr', ['HR details (PF, joining)', 'SYNTH Ravi']);
-    await page.locator('main').getByRole('button', { name: /SYNTH Ravi/ }).first().click(); await page.waitForTimeout(500);
-    for (const c of ['PF applicable', 'PF accepted (opted in)', 'UAN (last 4 digits)']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} team HR missing ${c}`);
     await go('/targets', 'targets', ['Me and my team', 'Passed to their team', '1 · Monthly totals', 'SYNTH Ravi']);
     await go('/tasks', 'tasks', ['Tasks & misses', 'Chat about this', 'Chat with the team', 'Admin queue', 'No per-case rate for SYNTH SBI', 'Enter rate', 'Team task', 'weekly updates', 'Attach files']);
     await page.getByRole('button', { name: 'Enter rate' }).first().click(); await page.waitForTimeout(400);
@@ -437,33 +400,12 @@ try {
     for (const c of ['What needs to be done', 'My team', 'Peer', 'SYNTH ZM']) if (!(await page.getByRole('dialog').getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} assign form missing ${c}`);
     await page.screenshot({ path: `${OUT}${vp.name}-assign.png` });
     await page.getByRole('button', { name: 'Close', exact: true }).click(); await page.waitForTimeout(200);
-    await go('/profile', 'profile', ['87%', 'Qualification certificate', 'My salary', 'Declare my salary', 'Done — view or change', 'Completed details']);
-    if (await page.locator('main').getByText('Upload Aadhaar card').count()) fails.push(`${vp.name} profile shows a completed scan as pending`);
-    await page.getByRole('button', { name: 'Declare my salary' }).click(); await page.waitForTimeout(300);
-    await page.getByLabel('Annual CTC (₹)').fill('480000');
-    await page.getByLabel(/Performance linked bonus/).check(); await page.waitForTimeout(900);
-    for (const c of ['Basic', 'HRA', 'Special allowance', 'Performance linked bonus (20% of CTC)', 'CTC (cost to company)', 'PF — your share (12%)', 'Professional tax (MH)', 'In hand (paid to your account)', '₹4,80,000', 'Send to HR for approval'])
-      if (!(await page.locator('main').getByText(c, { exact: false }).first().isVisible().catch(() => false))) fails.push(`${vp.name} salary form missing ${c}`);
-    await page.screenshot({ path: `${OUT}${vp.name}-salary.png`, fullPage: true });
-    await go('/payroll', 'payroll-decl', ['Payroll']);
-    await page.getByRole('tab', { name: 'Salary declarations', exact: true }).click(); await page.waitForTimeout(400);
-    await page.getByRole('button', { name: 'Review' }).first().click(); await page.waitForTimeout(300);
-    for (const c of ['SYNTH Ravi', 'PLB 20%', 'Approve', 'Reject', '₹96,000']) if (!(await page.getByText(c, { exact: false }).first().isVisible().catch(() => false))) fails.push(`${vp.name} declarations missing ${c}`);
-    await page.screenshot({ path: `${OUT}${vp.name}-declarations.png`, fullPage: true });
     await go('/productivity', 'myday-drill', ['SYNTH IDBI']);
     await page.getByRole('button', { name: 'Details' }).first().click(); await page.waitForTimeout(400);
     for (const c of ['Roll-up today', "SYNTH BM Nashik's team (2)", 'Validate becomes available']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} drill-down missing ${c}`);
     await page.getByRole('button', { name: /SYNTH BM Nashik's team/ }).first().click(); await page.waitForTimeout(300);
     if (!(await page.getByText('SYNTH Meera').nth(1).isVisible().catch(() => false))) fails.push(`${vp.name} drill-down person level missing`);
     await page.screenshot({ path: `${OUT}${vp.name}-myday-drill.png`, fullPage: true });
-    await go('/attendance', 'attendance', ['Attendance & leave', 'No check-in needed']);
-    await page.getByRole('tab', { name: /Today · leave requests/ }).click(); await page.waitForTimeout(500);
-    for (const c of ['No show (not informed)', 'Confirm 2 as shown']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} attendance today missing ${c}`);
-    await page.getByRole('button', { name: 'Change' }).nth(1).click(); await page.waitForTimeout(300);
-    if (!(await page.getByRole('option', { name: 'Unplanned leave' }).count())) fails.push(`${vp.name} attendance sub-categories missing`);
-    await go('/team?v=police', 'team-police', ['Police verification —', 'SYNTH Ravi', 'Not started', '2026-12-09']);
-    await page.getByRole('button', { name: 'Update' }).first().click(); await page.waitForTimeout(500);
-    for (const c of ['Application / certificate number', 'Certificate · SYNTH Ravi']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} police editor missing ${c}`);
     await go('/team', 'team', ["Today's review", 'Certify my team']);
     await page.getByText('SYNTH Ravi').first().click(); await page.waitForTimeout(500);
     await page.getByRole('button', { name: 'Remove' }).first().click(); await page.waitForTimeout(200);
@@ -484,7 +426,8 @@ try {
     if (msg.includes('Check in')) fails.push(`${vp.name} onboarding still mentions check-in`);
     await page.screenshot({ path: `${OUT}${vp.name}-team-added.png`, fullPage: true });
     await page.getByRole('button', { name: 'Profile', exact: true }).first().click(); await page.waitForTimeout(600);
-    for (const c of ['profile 87% complete', 'Emergency contact', 'SYNTH Kin', '9000000000', '2345 6789 0124', 'typed by the person after the scan', 'It matches', 'Correct it']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} team profile missing ${c}`);
+    for (const c of ['Designation', 'Reports to']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} team profile missing ${c}`);
+    for (const c of ['Emergency contact', '2345 6789 0124', 'Bank account']) if (await page.getByText(c).first().isVisible().catch(() => false)) fails.push(`${vp.name} team profile still shows ${c}`);
     await page.screenshot({ path: `${OUT}${vp.name}-team-profile.png`, fullPage: true });
     await go('/reports', 'zonal-tracker', ['Zonal Tracker', 'Whole business', 'Total SYNTH West Zone', 'Total SYNTH Delhi', 'Pan India', 'ROI', 'Client Wise Business', 'Operation Stakeholders', 'Zone A']);
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }).catch(() => null), page.getByRole('button', { name: 'Download Excel' }).click()]);
@@ -494,12 +437,6 @@ try {
     if (!(await page.getByRole('dialog').getByText('Why are you changing it?').isVisible().catch(() => false))) fails.push(`${vp.name} AR dispute popup missing`);
     await page.getByRole('button', { name: 'Close', exact: true }).click(); await page.waitForTimeout(200);
     await go('/notifications', 'notifications', ['Notifications', 'Phone notifications', 'App installed', 'Messages', 'Send an app alert']);
-    await go('/attendance', 'leave-taken', ['Leave taken']);
-    await page.getByRole('tab', { name: 'Leave taken', exact: true }).click(); await page.waitForTimeout(500);
-    if (!(await page.getByText('P1 A1').first().isVisible())) fails.push(`${vp.name} leave taken table missing`);
-    await go('/reports', 'reports-attrition', ['Attrition']);
-    await page.getByRole('tab', { name: 'Attrition', exact: true }).click(); await page.waitForTimeout(500);
-    if (!(await page.getByText('Attrition — last 12 months').isVisible())) fails.push(`${vp.name} attrition missing`);
     await go('/reports', 'zonal-tracker-2', ['Zonal Tracker']);
     await page.getByRole('tab', { name: 'Revenue Status', exact: true }).click(); await page.waitForTimeout(700);
     for (const c of ['Key points', 'Stakeholder scorecard', 'Copy formatted email']) if (!(await page.getByText(c).first().isVisible())) fails.push(`${vp.name} revenue status missing ${c}`);
@@ -514,11 +451,13 @@ try {
     };
     if (vp.name === 'mobile') { await page.getByRole('button', { name: 'Menu' }).click(); await page.waitForTimeout(300);
       await page.screenshot({ path: `${OUT}mobile-menu.png`, fullPage: true });
-      for (const c of ['Home', 'My day', 'Performance', 'My team', 'Chat & tasks', 'Reports', 'My records', 'Admin']) if (!(await page.getByRole('dialog', { name: 'Menu' }).getByText(c).locator('visible=true').first().isVisible().catch(() => false))) fails.push(`mobile menu missing ${c}`);
+      for (const c of ['Home', 'My day', 'Performance', 'My team', 'Chat & tasks', 'Reports', 'Notifications', 'Admin']) if (!(await page.getByRole('dialog', { name: 'Menu' }).getByText(c).locator('visible=true').first().isVisible().catch(() => false))) fails.push(`mobile menu missing ${c}`);
       await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Admin', exact: true }).click(); await page.waitForTimeout(900);
-      for (const c of ['People and HR', 'Pause or resume functions']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`mobile admin landing missing ${c}`); }
-    else await go('/admin', 'admin', ['Every change is recorded', 'People and HR', 'Business set-up', 'Pause or resume functions']);
-    await admin('Pause or resume functions', ['Payroll, pay statements & penalties', 'Paused', 'Resume', 'always on']);
+      for (const c of ['People', 'Pause or resume functions', 'Data feed (API)']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`mobile admin landing missing ${c}`); }
+    else await go('/admin', 'admin', ['Every change is recorded', 'Business set-up', 'Pause or resume functions', 'Data feed (API)', 'Holidays']);
+    for (const c of ['HR repository', 'Document check', 'Letters & salary slips', 'Data quality']) if (await page.getByText(c, { exact: true }).first().isVisible().catch(() => false)) fails.push(`${vp.name} admin still lists ${c}`);
+    await admin('Pause or resume functions', ['One-to-one, team and task chats.', 'Paused', 'Resume', 'always on']);
+    await admin('Data feed (API)', ['/functions/v1/iopp-api/', 'x-api-key', 'next_since', 'Create key', 'Management dashboard', 'crux_1a2b3c4d', 'Revoke']);
     await admin('People', ['Add a team member']);
     await page.getByRole('button', { name: 'Edit' }).first().click(); await page.waitForTimeout(800);
     for (const c of ['Roles', 'Reports to', 'Locations they head', 'Assistant to · Product Head for']) if (!(await page.getByRole('heading', { name: c, exact: true }).isVisible())) fails.push(`${vp.name} person editor missing ${c}`);
@@ -534,49 +473,15 @@ try {
     for (const c of ['Add a department', 'Business Communication', 'Headed by SYNTH HR']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} departments missing ${c}`);
     await admin('Who sees what', ['Menu for Executive', '1 of 3 pages hidden for this role.', 'Only own', 'Own team', 'Full', 'Not for this role', 'Not on this role', 'Data Executive can open', 'Daily figures', 'Only own', 'Own team', 'Everyone', 'All roles at a glance']);
     await page.screenshot({ path: `${OUT}${vp.name}-access.png`, fullPage: true });
-    await admin('Letters & salary slips', ['Send a letter', 'Letters sent', 'Letter templates', 'Roles & responsibilities', 'Letterhead', '1 · Which letter', 'Acceptance days', '2 · For whom', 'SYNTH Ravi', 'own responsibilities']);
-    await page.getByRole('checkbox', { name: /SYNTH Ravi/ }).check(); await page.getByRole('button', { name: /Prepare the letter for SYNTH Ravi/ }).click(); await page.waitForTimeout(500);
-    for (const t of ['3 · Check and send', 'Send to SYNTH Ravi to sign']) if (!(await page.getByText(t).first().isVisible().catch(() => false))) fails.push(`${vp.name} send a letter: missing "${t}"`);
-    for (const [tab, texts] of [['Letters sent', ['Exits due (1)', 'Mark as exited', 'Waiting (1)', 'Signed (2)', 'Withdraw']], ['Policy sign-off', ['Code of Conduct and Business Ethics', 'Send to 2', 'Names']], ['Letter templates', ['Offer letter', 'Relieving letter', 'Acknowledges', 'Add a template', 'Policies to sign']],
-        ['Roles & responsibilities', ['By designation', '2 points', 'For one person']], ['Letterhead', ['Upload a letterhead image', 'SYNTH Director', 'Signed for the company by', 'Upload the company seal']],
-        ['Salary slips', ['Salary slips for past months', 'Download the template', 'Upload the filled sheet', 'April 2026']]]) {
-      await page.getByRole('tab', { name: tab, exact: true }).click(); await page.waitForTimeout(450);
-      for (const t of texts) if (!(await page.getByText(t).first().isVisible().catch(() => false))) fails.push(`${vp.name} letters admin ${tab}: missing "${t}"`);
-      await page.screenshot({ path: `${OUT}${vp.name}-letters-${tab.replace(/\W+/g, '-')}.png`, fullPage: true });
-    }
-    await admin('Document check', ['Details not recorded', 'To compare', 'Checked', 'SYNTH Ravi', 'Aadhaar', '2 uploads', 'Pick a document from the list', 'Read all 1 from their images']);
-    if (vp.name === 'desktop') {      // the bulk read runs the real reader over the waiting upload: a card photographed sideways
-      await page.getByRole('button', { name: 'Read all 1 from their images' }).click();
-      const done = await page.getByText(/1 read and moved to .To compare./).first().waitFor({ timeout: 240000 }).then(() => true, () => false);
-      if (!done) fails.push('desktop bulk read did not read the sideways card: ' + (await page.locator('.doccheck-row').first().innerText().catch(() => '?')).replace(/\n/g, ' | '));
-      const sent = saved.find((b) => b?.p?.kind === 'aadhaar');
-      if (done && (sent?.p?.number !== '234567890124' || sent?.p?.auto !== true)) fails.push('desktop bulk read saved the wrong details: ' + JSON.stringify(sent?.p ?? null));
-    }
-    await page.getByRole('listitem').filter({ hasText: 'SYNTH Ravi' }).first().click(); await page.waitForTimeout(500);
-    for (const t of ['No details recorded yet', 'Aadhaar number', 'Name on the document', 'Date of birth on the card', 'Name in CRUX', 'Straighten and read the image', 'Send back', 'Open in a new tab'])
-      if (!(await page.getByText(t).first().isVisible().catch(() => false))) fails.push(`${vp.name} document check missing: ${t}`);
-    if (!(await page.locator('.doccheck-img img').first().isVisible().catch(() => false))) fails.push(`${vp.name} document image not shown beside the details`);
-    await page.locator('.doccheck-main input').first().fill('2345 6789 0124'); await page.getByLabel('Name on the document').fill('Synth Ravi'); await page.waitForTimeout(200);
-    if (!(await page.getByText('matches', { exact: true }).first().isVisible().catch(() => false))) fails.push(`${vp.name} name comparison missing`);
-    if (!(await page.getByRole('button', { name: 'Save and mark checked' }).isEnabled().catch(() => false))) fails.push(`${vp.name} cannot save typed details`);
-    await page.screenshot({ path: `${OUT}${vp.name}-admin-Document-check-open.png`, fullPage: true });
-    await admin('HR repository', ['People & documents', 'SYNTH Ravi', 'Missing: Offer / appointment letter, PAN', '1 to verify', 'CRUX employees', 'Partners / BA']);
-    await page.getByRole('tab', { name: 'Business Associates checklist', exact: true }).click(); await page.waitForTimeout(500);
-    for (const c of ['SYNTH BA Nashik', 'Security cheque', '123456']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} BA checklist missing ${c}`);
-    await page.screenshot({ path: `${OUT}${vp.name}-ba-checklist.png`, fullPage: true });
-    await page.getByRole('tab', { name: 'People & documents', exact: true }).click(); await page.waitForTimeout(300);
-    await page.getByRole('tab', { name: 'App terms & profiles', exact: true }).click(); await page.waitForTimeout(500);
-    for (const c of ['Signed v1', '1.2.3.4']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} agreements tab missing ${c}`);
     await admin('Clients & rates', ['Add a client', 'Product Head (optional)']);
     await admin('Locations & heads', ['Stakeholder groups', 'SYNTH Delhi']);
     await admin('Monthly targets', ['Fill from last month', 'Revenue target']);
     await admin('Settings', ['Shift starts at', 'Revenue Status email goes to']);
     await admin('Bulk upload', ['Download template']);
     await admin('Reopen days', ['Locations (everyone working there)', 'Daily figures (several people, locations, dates)']);
-    await admin('Leave, holidays & policies', ['Leave types and monthly credits', 'No leave types.', 'Holidays — national and regional', 'Penalty rules']);
+    await admin('Holidays', ['Holidays — national and regional', 'Add holiday']);
     await admin('Month close & backup', ['Open misses in the month', 'Download backup', 'tools/restore_backup.sql']);
-    await admin('Data quality', ['have all details correct', 'to correct', 'Add a bank']);
-    await admin('App usage report', ['Who is signed up and using CRUX', 'By team', 'Profile complete', 'People using CRUX', 'When the team is active', 'Download CSV']);
+    await admin('App usage report', ['Who is signed up and using CRUX', 'By team', 'People using CRUX', 'When the team is active', 'Download CSV']);
     // Admin "see the app as another designation" (D-111)
     await page.goto('http://localhost:4319/#/'); await page.waitForTimeout(700);
     if (!(await page.getByText('See the app as another designation').first().isVisible().catch(() => false))) fails.push(`${vp.name} preview bar missing`);
@@ -584,9 +489,8 @@ try {
     if (!(await page.getByText(/Previewing as Operations Executive/).first().isVisible().catch(() => false))) fails.push(`${vp.name} preview did not switch`);
     if (!(await page.getByText(/2 pages hidden by Who sees what/).first().isVisible().catch(() => false))) fails.push(`${vp.name} preview does not follow the access card`);
     if (!(await page.getByText(/1 limited to own or team/).first().isVisible().catch(() => false))) fails.push(`${vp.name} preview does not mention limited pages`);
-    if (vp.name === 'desktop' && await page.locator('aside a', { hasText: 'Penalties' }).count()) fails.push(`${vp.name} hidden page still on the previewed menu`);
-    await page.goto('http://localhost:4319/#/penalties'); await page.waitForTimeout(500);
-    if (!page.url().endsWith('#/')) fails.push(`${vp.name} hidden page still opens in preview`);
+    await page.goto('http://localhost:4319/#/payroll'); await page.waitForTimeout(500);
+    if (!page.url().endsWith('#/')) fails.push(`${vp.name} a removed page still opens`);
     await page.screenshot({ path: `${OUT}${vp.name}-preview-exec.png`, fullPage: true });
     await page.getByRole('button', { name: 'Exit preview' }).first().click(); await page.waitForTimeout(400);
     await ctx.close();
@@ -611,11 +515,8 @@ try {
   for (const cb of await gp.locator('input[type=checkbox]').all()) await cb.check();
   await gp.getByLabel(/Type your full name/).fill('SYNTH Ops Head');
   await gp.getByRole('button', { name: 'I agree and sign' }).click(); await gp.waitForTimeout(1200);
-  if (!(await gp.getByText('Complete your profile', { exact: true }).isVisible())) fails.push('gate: profile step not shown after signing');
-  for (const c of ['87%', 'Aadhaar card', 'Skip for now']) if (!(await gp.getByText(c).first().isVisible().catch(() => false))) fails.push(`gate: missing ${c}`);
-  await gp.screenshot({ path: `${OUT}gate-profile.png`, fullPage: true });
-  await gp.getByRole('button', { name: /Skip for now/ }).click(); await gp.waitForTimeout(800);
-  if (!(await gp.getByText(/Your profile is/).first().isVisible().catch(() => false))) fails.push('gate: skip did not open the app with the reminder banner');
+  if (await gp.getByText('Complete your profile', { exact: true }).isVisible().catch(() => false)) fails.push('gate: a profile step still follows the agreement');
+  await gp.screenshot({ path: `${OUT}gate-after-agreement.png`, fullPage: true });
   await g.close();
   // Notifications are compulsory: without permission the app shows the gate and does not go further (D-106).
   {

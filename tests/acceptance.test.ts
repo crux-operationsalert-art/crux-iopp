@@ -226,19 +226,6 @@ describe('S14/S15/S3/S4 collections, bills and the Collections Head scope (daily
   });
 });
 
-describe('Penalty ledger (D-11)', () => {
-  it('direct report only, no duplicates, no payroll effect, visible to the employee but not peers', async () => {
-    await expectError(as(db, A.bm1, `select * from propose_penalty($1,'MISSED_REPORT',$2,'late')`, [P.e3, D]), /direct reports/);
-    await as(db, A.bm1, `select * from propose_penalty($1,'MISSED_REPORT',$2,'No report by 10:00')`, [P.e2, '2026-11-11']);
-    await expectError(as(db, A.bm1, `select * from propose_penalty($1,'MISSED_REPORT',$2,'again')`, [P.e2, '2026-11-11']), /already exists/);
-    await expectError(db.exec(`update penalty_ledger set payroll_effect = true`), /check constraint/);
-    expect((await as(db, A.e2, `select count(*)::int n from penalty_ledger`))[0].n).toBe(1);
-    expect((await as(db, A.e1, `select count(*)::int n from penalty_ledger`))[0].n).toBe(0);
-    const ap = await as(db, A.e2, `select status from respond_penalty((select id from penalty_ledger limit 1), true, 'Reopen was granted')`);
-    expect(ap[0].status).toBe('disputed');
-    await expectError(as(db, A.bm1, `select * from decide_penalty((select id from penalty_ledger limit 1),'approved','x')`), /Only Admin or HR/);
-  });
-});
 
 describe('S18/S19/S21 transfers, exits, tampering', () => {
   it('a transfer keeps prior-period ownership with the old manager', async () => {

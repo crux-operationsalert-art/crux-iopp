@@ -8,35 +8,6 @@ let db: PGlite;
 const D = '2026-11-10';
 beforeAll(async () => { db = await freshDb(); await seed(db); });
 
-describe('Attendance', () => {
-  it('check-in is retired for users (attendance comes from reporting, milestone 4); the stored rule still works for service use', async () => {
-    await clock(db, `${D}T09:58:00+05:30`);
-    await expectError(as(db, A.e1, `select status from check_in()`), /permission denied/);
-    const svc = async (uid: string, sql: string) => { await db.exec('reset role'); await db.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ sub: uid })]); return (await db.query<any>(sql)).rows; };
-    expect((await svc(A.e1, `select status from check_in()`))[0].status).toBe('present');
-    await clock(db, `${D}T10:40:00+05:30`);
-    expect((await svc(A.e2, `select status, minutes_late from check_in()`))[0]).toEqual({ status: 'late', minutes_late: 40 });
-    await clock(db, `${D}T13:00:00+05:30`);
-    expect((await svc(A.e2, `select status from check_out()`))[0].status).toBe('half_day');
-  });
-  it('a manager marks a direct report absent with a reason; not someone else\'s report', async () => {
-    await as(db, A.bm1, `select * from set_attendance($1,$2,'absent','No show, phone off')`, [P.e1, '2026-11-09']);
-    await expectError(as(db, A.bm1, `select * from set_attendance($1,$2,'absent','x')`, [P.e3, '2026-11-09']), /people in your team/);
-    await expectError(as(db, A.bm1, `select * from set_attendance($1,$2,'absent','')`, [P.e1, '2026-11-09']), /reason/);
-  });
-  it('leave: request → manager approves → attendance marked; shrinkage and unplanned streak counted', async () => {
-    const lr = await as(db, A.e1, `select id, short_notice from request_leave('2026-11-11','2026-11-12','planned','personal','Family function')`);
-    expect(lr[0].short_notice).toBe(true);
-    await expectError(as(db, A.e1, `select * from decide_leave($1, true)`, [lr[0].id]), /manager/);
-    await as(db, A.bm1, `select * from decide_leave($1, true, 'OK')`, [lr[0].id]);
-    await as(db, A.bm1, `select * from set_attendance($1,'2026-11-06','absent','No show')`, [P.e1]);
-    await as(db, A.bm1, `select * from set_attendance($1,'2026-11-07','absent','No show')`, [P.e1]);
-    await clock(db, '2026-11-12T18:00:00+05:30');
-    const s = await as(db, A.bm1, `select full_name, planned_leave, absent, unplanned_streak from attendance_summary('2026-11-02','2026-11-12') where person_id=$1`, [P.e1]);
-    expect(s[0]).toMatchObject({ planned_leave: 2, absent: 3, unplanned_streak: 3 });   // 6, 7, 9 Nov — Sunday skipped (D-10)
-    expect((await as(db, A.e3, `select count(*)::int n from attendance where person_id=$1`, [P.e1]))[0].n).toBe(0);   // peer cannot see
-  });
-});
 
 describe('Manager roll-up beside own entry', () => {
   it('certify_team_detail requires a reason when certified figures differ from team + own', async () => {

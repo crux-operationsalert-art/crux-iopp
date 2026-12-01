@@ -114,12 +114,6 @@ describe('Admin tools', () => {
     expect(r).toEqual([{ full_name: 'SYNTH Exec One', planned: 1 }]);
     await expectError(as(db, A.e1, `select * from leave_taken(2026, $1)`, [P.bm1]), /team/);
   });
-  it('attrition by month', async () => {
-    await db.exec(`update persons set joined_on = '2026-01-01'; update persons set exited_on = '2026-11-05' where id = '${P.e3}'`);
-    const r = await as(db, A.oh, `select opening, left_ from attrition('2026-11-01','2026-11-30')`);
-    expect(r[0].left_).toBe(1);
-    await expectError(as(db, A.e1, `select * from attrition('2026-11-01','2026-11-30')`), /Only/);
-  });
   it('month close: checklist, Admin only, finished months only', async () => {
     const c = (await as(db, A.admin, `select month_close_check('2026-11-01') c`))[0].c;
     expect(c).toMatchObject({ closed: false, cases: 18 });
@@ -188,17 +182,6 @@ describe('Reminders (SOW 16.1)', () => {
   });
 });
 
-describe('Unplanned absence streak (acceptance 16)', () => {
-  it('more than 3 working days absent without leave creates one explanation task for the manager', async () => {
-    await clock(db, '2026-11-27T12:00:00+05:30');
-    await db.query(`select app.sync_absence_streaks()`);
-    await db.query(`select app.sync_absence_streaks()`);
-    const t = (await db.query<any>(`select owner_id, subject_id, detail from tasks where kind = 'absence_streak' and subject_id = $1`, [P.e3])).rows;
-    expect(t.length).toBe(1);
-    expect(t[0].detail.days).toBeGreaterThan(3);
-    await clock(db, '2026-11-18T12:00:00+05:30');
-  });
-});
 
 describe('Confidentiality follows assignment, not title (D-52)', () => {
   it('an Operations Head with nobody reporting to them sees only themselves', async () => {
@@ -414,42 +397,6 @@ describe('HR documents, police verification, HR repository (D-67..D-69)', () => 
     expect(ppl.length).toBeGreaterThan(0);
     expect(ppl.some((p: any) => p.full_name === 'SYNTH Exec Four')).toBe(false);
   });
-  it('documents: self and HR only; a manager handles police papers only', async () => {
-    const path = `${P.e1}/aadhaar/x.pdf`;
-    await as(db, A.e1, `select register_document($1,'aadhaar',$2,'x.pdf','application/pdf',1000)`, [P.e1, path]);
-    await expectError(as(db, A.bm1, `select register_document($1,'aadhaar',$2,'y.pdf')`, [P.e1, `${P.e1}/aadhaar/y.pdf`]), /own documents/);
-    await expectError(as(db, A.e1, `select register_document($1,'pan',$2,'z.pdf')`, [P.e1, `${P.e2}/pan/z.pdf`]), /does not match/);
-    expect((await as(db, A.bm1, `select count(*)::int n from person_documents`))[0].n).toBe(0);
-    expect((await as(db, A.hr, `select count(*)::int n from person_documents`))[0].n).toBe(1);
-    expect((await as(db, A.oh, `select count(*)::int n from person_documents`))[0].n).toBe(0);
-    await expectError(as(db, A.bm1, `select set_police_verification($1,'verified')`, [P.e1]), /certificate first/);
-    await as(db, A.bm1, `select register_document($1,'police_verification',$2,'pv.pdf')`, [P.e1, `${P.e1}/police_verification/pv.pdf`]);
-    expect((await as(db, A.bm1, `select count(*)::int n from person_documents`))[0].n).toBe(1);   // the police paper only
-    await expectError(as(db, A.e2, `select set_police_verification($1,'applied','2026-11-10')`, [P.e1]), /managers or HR/);
-    await expectError(as(db, A.bm1, `select set_police_verification($1,'not_required',null,null,null,'x')`, [P.e1]), /Only HR/);
-    expect((await as(db, A.bm1, `select (set_police_verification($1,'verified')).status s`, [P.e1]))[0].s).toBe('verified');
-    await expectError(as(db, A.e1, `select verify_document(id, true) from person_documents limit 1`), /Only HR/);
-  });
-  it('overdue police verification alarms climb the line weekly and HR gets a summary', async () => {
-    await clock(db, '2026-12-20T10:00:00+05:30');
-    await db.query(`select app.sync_police_verification()`);
-    expect((await db.query<any>(`select count(*)::int n from tasks where kind='police_verification' and subject_id = $1 and status <> 'resolved'`, [P.e2])).rows[0].n).toBe(1);
-    expect((await db.query<any>(`select count(*)::int n from tasks where kind='police_verification' and subject_id = $1 and status <> 'resolved'`, [P.e1])).rows[0].n).toBe(0);
-    const n1 = (await db.query<any>(`select count(*)::int n from notifications where kind='police_verification' and message like 'OVERDUE%'`)).rows[0].n;
-    await db.query(`select app.sync_police_verification()`);   // same week: no repeat
-    expect((await db.query<any>(`select count(*)::int n from notifications where kind='police_verification' and message like 'OVERDUE%'`)).rows[0].n).toBe(n1);
-    expect((await as(db, A.hr, `select count(*)::int n from my_tasks('open') where kind='police_verification_hr'`))[0].n).toBe(1);
-    expect((await as(db, A.oh, `select count(*)::int n from tasks where kind='police_verification_hr'`))[0].n).toBe(0);
-    expect((await as(db, A.bm1, `select count(*)::int n from police_status() where status <> 'verified' and overdue_days > 0`))[0].n).toBeGreaterThan(0);
-    await clock(db, '2026-11-18T12:00:00+05:30');
-  });
-  it('the HR repository is HR / Admin only', async () => {
-    const r = await as(db, A.hr, `select full_name, docs, police from hr_repository() where person_id = $1`, [P.e1]);
-    expect(r[0].police).toBe('verified');
-    expect(r[0].docs.aadhaar.n).toBe(1);
-    await expectError(as(db, A.oh, `select * from hr_repository()`), /HR only/);
-    await expectError(as(db, A.e1, `select * from hr_repository()`), /HR only/);
-  });
 });
 
 describe('BI & Growth does not direct Operations (D-56)', () => {
@@ -487,7 +434,7 @@ describe('Received, Entry, rollover and the team split (D-70..D-72)', () => {
     await as(db, A.bm1, `select save_ar('2026-11-01', $1)`, [row]);
     await db.query(`update collection_ar set entered_at = app.clock() where month = '2026-11-01'`);
     await as(db, A.bm1, `select save_ar('2026-11-01', $1)`, [row]);                // same day: still editable
-    await db.query(`update collection_ar set entered_at = entered_at - interval '2 days' where month = '2026-11-01'`);
+    await db.query(`update collection_ar set entered_at = app.clock() - interval '2 days' where month = '2026-11-01'`);   // fixed to the test clock, not today's real date
     await expectError(as(db, A.bm1, `select save_ar('2026-11-01', $1)`, [row]), /already set/);
   });
 });
@@ -512,120 +459,5 @@ describe('Non-reporters, partner checklist, employment, payroll, attendance cale
     expect([after.agreement_signed, after.cheque_received, Number(after.cheque_amount), after.complete]).toEqual([true, true, 50000, false]);   // papers not uploaded yet
     await expectError(as(db, A.bm1, `select * from partner_checklist()`), /HR only/);
   });
-  it('payroll: attendance, PF with the wage cap, approved adjustments, review and lock', async () => {
-    await as(db, A.bm1, `select set_employment($1,$2)`, [P.e1, JSON.stringify({ joined_on: '2026-01-01', pf_applicable: true, pf_opted: true })]);
-    await expectError(as(db, A.e2, `select set_employment($1,$2)`, [P.e1, JSON.stringify({ pf_applicable: false })]), /managers and HR/);
-    await as(db, A.hr, `select set_compensation($1, 40000, '2026-01-01', 'joining', 'Offer letter')`, [P.e1]);
-    await expectError(as(db, A.bm1, `select set_compensation($1, 50000, '2026-12-01', 'increment', 'x')`, [P.e1]), /Only HR/);
-    await db.query(`insert into attendance(person_id, work_date, status, source, reason) values ($1,'2026-11-03','absent','manager','No show'), ($1,'2026-11-04','half_day','manager','Left early')
-                    on conflict (person_id, work_date) do update set status = excluded.status, source = excluded.source, reason = excluded.reason`, [P.e1]);
-    await as(db, A.hr, `select payroll_prepare('2026-11-01')`);
-    const l = (await as(db, A.hr, `select * from payroll_sheet('2026-11-01') where person_id = $1`, [P.e1]))[0];
-    expect(Number(l.days_in_month)).toBe(30);
-    expect(Number(l.day_rate)).toBeCloseTo(1333.33, 2);
-    expect(Number(l.unpaid_days)).toBeGreaterThanOrEqual(1.5);
-    expect(Number(l.attendance_deduction)).toBeCloseTo(Number(l.day_rate) * Number(l.unpaid_days), 0);
-    expect(Number(l.basic)).toBeCloseTo(Number(l.earned_gross) / 2, 1);
-    const pf = Math.round(Math.min(Number(l.basic), 25000) * 0.12);   // PF wage ceiling ₹25,000 from 17 Sep 2026
-    expect(Number(l.pf_employee)).toBe(pf);                                     // 12% of basic, PF wage capped at 15,000
-    expect(Number(l.pf_employer)).toBe(pf);                                     // employer 12% too, deducted from salary (CTC)
-    expect(Number(l.net_pay)).toBeCloseTo(Number(l.earned_gross) - 2 * pf - Number(l.pt), 1);
-    expect(Number(l.pt)).toBe(200);                                             // Maharashtra PT (November)
-    await as(db, A.hr, `select payroll_override('2026-11-01', $1, 0, 'Was on client visit; attendance not marked')`, [P.e1]);
-    const l0 = (await as(db, A.hr, `select * from payroll_sheet('2026-11-01') where person_id = $1`, [P.e1]))[0];
-    expect([Number(l0.unpaid_days), Number(l0.attendance_deduction), Number(l0.pf_employee), Number(l0.pf_employer), Number(l0.esi_employee)]).toEqual([0, 0, 2400, 2400, 0]);   // basic 20,000 under the ₹25,000 ceiling; gross > 21,000 → no ESI
-    // a manager proposes an incentive; it counts only after HR approves
-    const id = (await as(db, A.bm1, `select payroll_adjust('2026-11-01', $1, 'incentive', 2500, 'Top closures in Nov') id`, [P.e1]))[0].id;
-    expect(Number((await as(db, A.hr, `select incentives from payroll_sheet('2026-11-01') where person_id = $1`, [P.e1]))[0].incentives)).toBe(0);
-    await expectError(as(db, A.hr, `select payroll_set_status('2026-11-01','approved')`), /still waiting/);
-    await as(db, A.hr, `select payroll_decide($1, true)`, [id]);
-    await expectError(as(db, A.hr, `select payroll_adjust('2026-11-01', $1, 'arrear', 1000, 'Oct short paid')`, [P.e1]), /period it covers/);
-    await as(db, A.hr, `select payroll_adjust('2026-11-01', $1, 'arrear', 1000, 'Oct short paid', 'Oct attendance correction', '2026-10-01', '2026-10-31')`, [P.e1]);
-    const l2 = (await as(db, A.hr, `select * from payroll_sheet('2026-11-01') where person_id = $1`, [P.e1]))[0];
-    expect(Number(l2.net_pay)).toBeCloseTo(40000 + 2500 + 1000 - 2400 - 2400 - 200, 1);
-    // visibility (D-90): HR / Admin only; the manager proposes but never sees pay; the person only after approval
-    expect((await as(db, A.bm1, `select count(*)::int n from payroll_sheet('2026-11-01') where person_id = $1`, [P.e1]))[0].n).toBe(0);
-    await expectError(as(db, A.bm1, `select * from salary_history($1)`, [P.e1]), /Not permitted/);
-    expect((await as(db, A.bm1, `select count(*)::int n from payroll_people() where person_id = $1`, [P.e1]))[0].n).toBe(1);   // can still propose
-    expect((await as(db, A.e2, `select count(*)::int n from payroll_sheet('2026-11-01')`))[0].n).toBe(0);
-    expect((await as(db, A.e1, `select count(*)::int n from payroll_sheet('2026-11-01')`))[0].n).toBe(0);
-    expect((await as(db, A.auditor, `select count(*)::int n from payroll_sheet('2026-11-01')`))[0].n).toBe(0);
-    expect((await as(db, A.zm1, `select count(*)::int n from payroll_sheet('2026-11-01') where person_id = $1`, [P.e1]))[0].n).toBe(0);   // not the direct manager
-    await as(db, A.hr, `select payroll_set_status('2026-11-01','review')`);
-    await expectError(as(db, A.hr, `select payroll_set_status('2026-11-01','approved')`), /no salary entered/);   // D-83: no ₹0 statements
-    await db.query(`insert into hr_compensation(person_id, monthly_gross, effective_from, note, kind, reason)
-                    select l.person_id, 20000, '2026-01-01', 'synthetic', 'joining', 'synthetic' from payroll_lines l
-                     where l.month = '2026-11-01' and l.payroll = 'crux' and 'no salary' = any(l.flags)`);
-    await as(db, A.hr, `select payroll_set_status('2026-11-01','approved')`);
-    expect((await as(db, A.e1, `select count(*)::int n from payroll_sheet('2026-11-01')`))[0].n).toBe(1);
-    await expectError(as(db, A.hr, `select payroll_prepare('2026-11-01')`), /locked/);
-    await expectError(as(db, A.hr, `select set_compensation($1, 45000, '2026-11-15', 'increment', 'late')`, [P.e1]), /already approved/);
-    await as(db, A.hr, `select payroll_set_status('2026-11-01','sent','Mailed to Accounts')`);
-    // an increment proposal becomes a salary change only on HR approval
-    const inc = (await as(db, A.bm1, `select payroll_adjust('2026-12-01', $1, 'increment', 4000, 'Annual review 10%') id`, [P.e1]))[0].id;
-    await as(db, A.hr, `select payroll_decide($1, true, null, '2026-12-01')`, [inc]);
-    expect(Number((await as(db, A.hr, `select monthly_gross from salary_history($1) limit 1`, [P.e1]))[0].monthly_gross)).toBe(44000);
-  });
-  it('auto-attendance and payroll safety (D-81, D-82, D-84)', async () => {
-    await db.exec(`update settings set value = '"2026-11-09"' where key = 'go_live_date'`);
-    const auto = async (p: string, d: string) => (await db.query<any>(`select app.auto_attendance($1, $2::date) s`, [p, d])).rows[0].s;
-    expect(await auto(P.e3, '2026-11-02')).toBe('not_tracked');                 // before go-live: never auto-absent
-    expect(await auto(P.hr, '2026-11-12')).toBe('present');                     // HR does not report daily figures
-    await db.exec(`insert into holidays(holiday_date, name, scope) values ('2026-11-13', 'SYNTH holiday', 'national') on conflict do nothing`);
-    expect(await auto(P.e3, '2026-11-13')).toBe('holiday');
-    expect(await auto(P.e3, '2026-11-15')).toBe('weekly_off');                 // Sunday
-    // figures saved but not submitted still count as present
-    await db.query(`insert into day_status(person_id, work_date, function, status) values ($1, '2026-11-12', 'operations', 'draft') on conflict do nothing`, [P.e3]);
-    await db.query(`insert into productivity_lines(person_id, work_date, client_location_id, entry, closure, cancelled, source)
-                    select $1, '2026-11-12', a.client_location_id, 1, 0, 0, 'self' from allocations a where a.person_id = $1 limit 1 on conflict do nothing`, [P.e3]);
-    const hasLine = (await db.query<any>(`select count(*)::int n from productivity_lines where person_id = $1 and work_date = '2026-11-12'`, [P.e3])).rows[0].n;
-    if (hasLine) expect(await auto(P.e3, '2026-11-12')).toBe('present');
-    // an unconfirmed automatic absence is flagged, not deducted
-    await as(db, A.hr, `select payroll_set_status('2026-12-01','draft','reopen for test')`).catch(() => null);
-    await db.query(`delete from payroll_runs where month = '2026-12-01' and status not in ('approved','sent')`);
-    await db.query(`insert into hr_compensation(person_id, monthly_gross, effective_from, note, kind, reason) values ($1, 30000, '2026-01-01', 's', 'joining', 's')`, [P.e2]);
-    await db.query(`delete from attendance where person_id = $1 and work_date between '2026-12-01' and '2026-12-31'`, [P.e2]);
-    await clock(db, '2027-01-05T12:00:00+05:30');
-    await as(db, A.hr, `select payroll_prepare('2026-12-01')`);
-    const l = (await as(db, A.hr, `select * from payroll_sheet('2026-12-01') where person_id = $1`, [P.e2]))[0];
-    expect(Number(l.unpaid_days)).toBe(0);
-    expect(l.flags.join()).toMatch(/not confirmed — not deducted/);
-    await db.query(`insert into attendance(person_id, work_date, status, source, reason) values ($1, '2026-12-02', 'absent', 'manager', 'No show')`, [P.e2]);
-    await as(db, A.hr, `select payroll_prepare('2026-12-01')`);
-    expect(Number((await as(db, A.hr, `select unpaid_days from payroll_sheet('2026-12-01') where person_id = $1`, [P.e2]))[0].unpaid_days)).toBe(1);   // confirmed → deducted
-    // D-84: the old salary RPC obeys the same rules; BAs cannot be given a salary
-    await expectError(as(db, A.hr, `select set_salary($1, 0, '2027-01-01')`, [P.e3]), /monthly gross/);
-    await expectError(as(db, A.hr, `select set_compensation($1, 20000, '2027-01-01', 'joining', 'x')`, [P.ba1]), /monthly claim/);
-    await clock(db, '2026-11-18T12:00:00+05:30');
-  });
-  it('team attendance calendar: auto-marked, confirmed by the manager', async () => {
-    const rows = await as(db, A.bm1, `select * from team_attendance_month('2026-11-01')`);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((r: any) => r.status != null)).toBe(true);
-    const n = (await as(db, A.bm1, `select confirm_team_day('2026-11-17') n`))[0].n;
-    expect(n).toBeGreaterThanOrEqual(0);
-    await expectError(as(db, A.e2, `select * from team_attendance_month('2026-11-01', $1)`, [P.bm1]), /Not permitted/);
-  });
 });
 
-describe('Payroll groups: own branches, partner branches, BA payroll; ESI (D-78b, D-78c)', () => {
-  it('partner-branch staff are on BA payroll unless their BA puts them on CRUX payroll; BAs are not on payroll', async () => {
-    const id = '00000000-0000-4000-8000-0000000000f1';
-    await db.query(`insert into persons(id, full_name, resource_type, status, designation) values ($1, 'SYNTH BA Staff', 'partner', 'active', 'Field Executive')`, [id]);
-    await db.query(`insert into reporting_lines(person_id, manager_id, function, valid, reason) values ($1, $2, 'operations', '[2026-01-01,)', 'synthetic')`, [id, P.ba1]);
-    await as(db, A.ba1, `select set_compensation($1, 15000, '2026-01-01', 'joining', 'Offer')`, [id]);          // a BA records their own staff's salary
-    await expectError(as(db, A.bm1, `select set_compensation($1, 16000, '2026-02-01', 'revision', 'x')`, [id]), /Only HR/);
-    await db.query(`update payroll_runs set status = 'draft' where month = '2026-12-01'`);
-    await as(db, A.hr, `select payroll_prepare('2026-12-01')`);
-    const l = (await as(db, A.ba1, `select * from payroll_sheet('2026-12-01') where person_id = $1`, [id]))[0];
-    expect([l.payroll, l.branch_type]).toEqual(['partner', 'partner']);
-    expect(Number(l.esi_employee)).toBeGreaterThan(0);                                  // gross 15,000 ≤ 21,000 → ESI
-    expect(Number(l.esi_employer)).toBeGreaterThan(Number(l.esi_employee));
-    expect(Number(l.net_pay)).toBeCloseTo(Number(l.earned_gross) - Number(l.pf_employee) - Number(l.pf_employer) - Number(l.esi_employee) - Number(l.esi_employer) - Number(l.pt), 1);
-    expect((await as(db, A.hr, `select count(*)::int n from payroll_sheet('2026-12-01') where person_id = $1`, [P.ba1]))[0].n).toBe(0);   // BA: monthly claim, not payroll
-    await as(db, A.ba1, `select set_on_crux_payroll($1, true, 'Moved to CRUX payroll from Dec')`, [id]);
-    await as(db, A.hr, `select payroll_prepare('2026-12-01')`);
-    expect((await as(db, A.hr, `select payroll from payroll_sheet('2026-12-01') where person_id = $1`, [id]))[0].payroll).toBe('crux');
-    await expectError(as(db, A.bm1, `select set_on_crux_payroll($1, false, 'x')`, [id]), /BA or HR/);
-  });
-});

@@ -18,30 +18,6 @@ beforeAll(async () => {
   await db.exec(`update settings set value = '"2026-11-09"' where key = 'go_live_date'`);
 });
 
-describe('Agreement and profile gate', () => {
-  it('a person without agreement and profile cannot enter figures; accepting and completing unlocks it', async () => {
-    await db.exec(`update hr_profiles set completed_at = null, pan_last4 = null where person_id = '${P.e2}';
-                   update agreement_acceptances set version = version where false;`);
-    await db.query(`insert into agreement_versions(version,title,body) values ('v2','t','SYNTH body v2')`);
-    await db.exec(`update settings set value = '"v2"' where key = 'agreement_version'`);
-    await clock(db, '2026-11-09T12:00:00+05:30');
-    await expectError(as(db, A.e2, `select * from save_productivity('2026-11-09',$1)`, [JSON.stringify([row(M.cl1, 1, 0, 0, null)])]), /agreement/);
-    const w = (await as(db, A.e2, `select whoami() w`))[0].w;
-    expect(w.agreement_ok).toBe(false);
-    expect(w.profile_missing).toContain('PAN card (scan)');                    // D-88: ID numbers come from scanned cards
-    expect(w.profile.blocking).toBe(false);                                     // within the 3 days
-    await expectError(as(db, A.e2, `select * from accept_agreement('v1','SYNTH Exec Two')`), /newer agreement/);
-    const a = await as(db, A.e2, `select version, body_md5 from accept_agreement('v2','SYNTH Exec Two','test-agent')`);
-    expect(a[0].version).toBe('v2'); expect(a[0].body_md5).toHaveLength(32);
-    await expectError(as(db, A.e2, `select save_my_profile($1)`, [JSON.stringify({ pan_last4: 'AB1C', bank_ifsc: 'bad' })]), /bank_ifsc|check/);
-    const pr = (await as(db, A.e2, `select save_my_profile(p) j from (select to_jsonb(h) || '{"pan_last4":"ZZ9Z"}'::jsonb p from hr_profiles h where person_id=$1) x`, [P.e2]))[0].j;
-    expect(pr.complete).toBe(false);
-    expect(pr.missing).toEqual(expect.arrayContaining(['Aadhaar card (scan)', 'PAN card (scan)']));
-    expect((await as(db, A.e3, `select count(*)::int n from hr_profiles where person_id=$1`, [P.e2]))[0].n).toBe(0);   // private
-    expect((await as(db, A.admin, `select count(*)::int n from agreement_acceptances where version='v2'`))[0].n).toBe(1);
-    await db.exec(`update settings set value = '"v1"' where key = 'agreement_version'`);
-  });
-});
 
 describe('TAT pending buckets', () => {
   it('buckets are compulsory, the first day sets the base, later days must tally or carry a note (raising a miss)', async () => {
@@ -164,27 +140,6 @@ describe('Misses and tasks', () => {
     await as(db, A.zm2, `select * from task_request_resolution($1,'Client rate letter','{"rate":450,"earns_on":"entry","valid_from":"2026-11-01"}')`, [t[0].id]);
     await as(db, A.admin, `select * from admin_decide_task($1,'resolve','Approved')`, [t[0].id]);
     expect((await db.query<any>(`select rate::int r from rate_cards where client_id='${M.cSBI}' and location_id='${M.lX}'`)).rows[0].r).toBe(450);
-  });
-  it('onboarding to-dos go to the manager; salary to-dos go to HR only and close themselves when done (D-58)', async () => {
-    await db.exec(`update persons set status='invited' where id='${P.e2}'`);
-    await as(db, A.e1, `select sync_tasks(true)`);
-    const on = await as(db, A.bm1, `select id from my_tasks('open') where kind='onboarding' and scope='mine'`);
-    expect(on.length).toBe(1);
-    expect((await as(db, A.bm1, `select count(*)::int n from my_tasks('open') where kind='salary_missing'`))[0].n).toBe(0);      // not the manager's
-    expect((await as(db, A.auditor, `select count(*)::int n from my_tasks('open') where kind='salary_missing'`))[0].n).toBe(0);  // not BI / Leadership
-    expect((await as(db, A.auditor, `select count(*)::int n from tasks where kind='salary_missing'`))[0].n).toBe(0);
-    expect((await as(db, A.hr, `select count(*)::int n from my_tasks('open') where kind='salary_missing' and scope='mine'`))[0].n).toBe(1);                       // one combined to-do, not one per person (D-138)
-    await expectError(as(db, A.bm1, `select * from set_salary($1,25000,'2026-11-01')`, [P.e1]), /HR|Admin|manager/);
-    await as(db, A.hr, `select * from set_salary($1,25000,'2026-11-01','Offer letter')`, [P.e1]);
-    expect(await as(db, A.bm1, `select count(*)::int n from hr_compensation`)).toEqual([{ n: 0 }]);                         // manager cannot read salary
-    expect(await as(db, A.e1, `select monthly_gross::int g from hr_compensation`)).toEqual([{ g: 25000 }]);
-    expect((await as(db, A.auditor, `select count(*)::int n from audit_events where table_name = 'hr_compensation'`))[0].n).toBe(0);
-    await db.exec(`update persons set status='active' where id='${P.e2}'`);
-    await as(db, A.e1, `select sync_tasks(true)`);
-    expect(await as(db, A.hr, `select kind, status from tasks where kind in ('onboarding')`)).toEqual(expect.arrayContaining([{ kind: 'onboarding', status: 'resolved' }]));
-    expect((await as(db, A.hr, `select detail->>'people' p from tasks where dedupe_key='salary:all'`))[0].p).not.toContain((await db.query<any>(`select full_name from persons where id=$1`, [P.e1])).rows[0].full_name);
-    // "add your team" is raised only for a manager who has nobody yet; this manager already has a team (D-138)
-    expect(await as(db, A.bm1, `select count(*)::int n from tasks where kind='add_team' and owner_id=$1 and status <> 'resolved'`, [P.bm1])).toEqual([{ n: 0 }]);
   });
 });
 

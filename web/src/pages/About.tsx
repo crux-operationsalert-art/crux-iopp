@@ -29,14 +29,14 @@ export default function About({ me }: { me: Me }) {
       </Card>
 
       <Card title="The app">
-        <p>CRUX replaces the daily numbers that used to go on WhatsApp with one place to enter and see operations and collections, track targets and attendance, run payroll, and keep HR records. It works on your phone and installs like an app.</p>
+        <p>CRUX is the performance tool: one place to enter daily operations and collections figures, track targets and KPIs, and run weekly and monthly performance reviews. It works on your phone and installs like an app.</p>
         <p className="small muted">App version {me.agreement_version}. Your company administers it; for help use <Link to="/chat">Need help</Link> in Chat.</p>
       </Card>
 
       <Card title={<span>Your data &amp; privacy</span> as any} help="What the app records about you, who can see it, and what it cannot do.">
         <ul className="about-list">
-          <li><b>Your work figures</b> (cases, collections, attendance) are recorded with who entered them and when, and are seen by you and your management line.</li>
-          <li><b>Your profile and ID documents</b> (Aadhaar, PAN, bank, qualification, emergency contact) are used for employment, payroll and compliance, and the full details are visible only to you, HR and Admin (salary also to your reporting manager).</li>
+          <li><b>Your work figures</b> (cases, collections, KPI scores and reviews) are recorded with who entered them and when, and are seen by you and your management line.</li>
+          <li><b>Your work details</b> (designation, branch, who you report to and your mobile number) are used to route your figures and reviews. The app does not collect ID documents, bank details or salary.</li>
           <li><b>Your activity in the app</b> (for example when you are active and whether you have installed it) is recorded so the company can run reminders and understand adoption. This is visible to HR and Admin.</li>
           <li><b>Each time you open the app</b>, the time, your device type, a device ID created by the app and your network address are recorded. Your location is recorded only if you have allowed location for this app. This is visible to Admin and the Auditor. The app cannot see your phone's IMEI, your other apps, your messages or your files.</li>
           <li><b>What the app cannot do:</b> CRUX is a web app. It cannot see other apps on your phone, your photos or gallery, your files, your location or your messages, and it does not try to. It only uses what is described here.</li>
@@ -47,9 +47,7 @@ export default function About({ me }: { me: Me }) {
       <Card title="Permissions the app asks for">
         <div className="about-perm"><span className="perm-ico" aria-hidden><Icon name="bell" size={20} /></span>
           <div><b>Notifications</b> <span className="pill bad small">required</span><div className="small muted">So reminders, tasks, approvals and messages reach you even when the app is closed. The app asks for this when you open it, and does not go further until it is on.</div></div></div>
-        <div className="about-perm"><span className="perm-ico" aria-hidden><Icon name="user" size={20} /></span>
-          <div><b>Camera</b> <span className="pill neutral small">when needed</span><div className="small muted">Only when you tap to scan a document (Aadhaar, PAN, cheque). Your phone asks the first time; you can also choose a photo instead.</div></div></div>
-        <p className="small muted" style={{ marginTop: 8 }}>CRUX does not ask for your location, microphone, contacts, photos or files, because it does not use them.</p>
+        <p className="small muted" style={{ marginTop: 8 }}>CRUX does not ask for your camera, microphone, contacts, photos or files, because it does not use them.</p>
       </Card>
 
       <Card title="Terms and agreement">

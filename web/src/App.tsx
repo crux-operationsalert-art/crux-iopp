@@ -2,7 +2,7 @@ import { SignOutButton } from './components/SignOut';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
-import { configured, entersFigures, has, isNetworkError, Me, paused, rpc, sb, setPausedNow, TRAINING } from './lib/api';
+import { configured, entersFigures, has, isNetworkError, Me, rpc, sb, setPausedNow, TRAINING } from './lib/api';
 import { flush } from './lib/netcheck';
 import { NetAdvice } from './components/NetAdvice';
 import { ErrorBox, Loading } from './components/ui';
@@ -13,16 +13,11 @@ import Team from './pages/Team';
 import Targets from './pages/Targets';
 const Reports = lazy(() => import('./pages/Reports'));
 const Admin = lazy(() => import('./pages/Admin'));
-import Penalties from './pages/Penalties';
-import Attendance from './pages/Attendance';
 import Tasks from './pages/Tasks';
-const Payroll = lazy(() => import('./pages/Payroll'));
 import Notifications from './pages/Notifications';
 import About from './pages/About';
-import Plan from './pages/Plan';
 import Reviews from './pages/Reviews';
 import Kpis from './pages/Kpis';
-import Letters from './pages/Letters';
 import Chat from './pages/Chat';
 import { Icon } from './components/Icon';
 import { onChat, startLive } from './lib/live';
@@ -30,7 +25,7 @@ import { NotifyGate } from './components/NotifyGate';
 import { applyPersona, personaRoles, PERSONAS, PersonaKey } from './lib/preview';
 import { logAccess } from './lib/device';
 import { pushActive } from './lib/push';
-import { AgreementGate, CompleteProfile, Logo } from './pages/Onboard';
+import { AgreementGate, Logo } from './pages/Onboard';
 import { MfaPrompt, needsCode } from './pages/TwoStep';
 
 let reported = false;
@@ -43,7 +38,6 @@ export default function App() {
   const [menu, setMenu] = useState(false);
   const [side, setSide] = useState(() => { try { return localStorage.getItem('crux-side') !== '0'; } catch { return true; } });
   const [hideInstall, setHideInstall] = useState(() => { try { return sessionStorage.getItem('crux-install-hide') === '1'; } catch { return false; } });
-  const [skipProfile, setSkipProfile] = useState(() => { try { return sessionStorage.getItem('crux-profile-skip') === '1'; } catch { return false; } });
   const [notifOk, setNotifOk] = useState<boolean | null>(null);
   const [preview, setPreview] = useState<PersonaKey | null>(() => { try { return (sessionStorage.getItem('crux-preview') as PersonaKey) || null; } catch { return null; } });
   // the preview follows Admin's "Who sees what" card: pages hidden for the previewed role are hidden here too (D-125)
@@ -122,13 +116,10 @@ export default function App() {
     </div>
   );
 
-  // Nobody uses the tool before signing the agreement and completing the profile.
+  // Nobody uses the tool before signing the user agreement.
   if (!me.agreement_ok) return <AgreementGate me={me} onDone={refresh} />;
   // D-106: notifications are compulsory — the app does not go past this until this phone has them on.
   if (notifOk === false && !TRAINING) return <NotifyGate me={me} onReady={() => setNotifOk(true)} />;
-  // D-88: 3 days to complete the profile (asked once per session, "skip for now"); after that it is required.
-  if (me.profile_missing.length && (me.profile?.blocking || !skipProfile)) return <CompleteProfile me={me} gate onDone={refresh}
-    onSkip={me.profile?.blocking ? undefined : () => { try { sessionStorage.setItem('crux-profile-skip', '1'); } catch { /* private mode */ } setSkipProfile(true); }} />;
 
   const realAdmin = has(me, 'admin');
   const view = preview && realAdmin ? { ...applyPersona(me, preview), hidden_pages: prevPages?.key === preview ? prevPages.hidden : [] } : me;
@@ -153,9 +144,6 @@ export default function App() {
       <main className="main">
         {realAdmin && <PreviewBar value={preview} onChange={setPrev} hidden={prevPages?.key === preview ? prevPages.hidden.length : 0} limited={prevPages?.key === preview ? Object.keys(prevPages.limited).length : 0} />}
         <button className="btn ghost sm hamburger desktop-only" aria-label={side ? 'Hide menu' : 'Show menu'} aria-expanded={side} onClick={() => setSide(!side)}><Icon name="menu" size={18} /> Menu</button>
-        {me.profile_missing.length > 0 && me.profile && <div className="banner warn row" style={{ marginBottom: 10 }}>
-          <span>Your profile is <b>{me.profile.pct}%</b> complete. Finish it by {new Date(me.profile.due_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} — after that the app stays locked until it is done.</span>
-          <span className="spacer" /><Link className="btn sm primary" to="/profile">Complete now</Link></div>}
         {!TRAINING && !isStandalone() && !hideInstall && loc.pathname !== '/notifications' && <div className="banner info row" style={{ marginBottom: 10 }}>
           <span>You are using CRUX in the browser. Install the app on your phone — it opens faster and you get reminders.</span><span className="spacer" />
           <Link className="btn sm primary" to="/notifications">Install the app</Link>
@@ -166,22 +154,22 @@ export default function App() {
           <Route path="/" element={<Home me={view} />} />
           <Route path="/productivity" element={<Productivity me={view} />} />
           <Route path="/team" element={gate('team', <Team me={view} />)} />
-          <Route path="/attendance" element={gate('attendance', <Attendance me={view} />)} />
+          <Route path="/attendance" element={<Navigate to="/" />} />
           <Route path="/tasks" element={gate('tasks', <Tasks me={view} />)} />
-          <Route path="/profile" element={paused(me, 'hr_docs') ? <Navigate to="/" /> : <CompleteProfile me={me} onDone={refresh} />} />
+          <Route path="/profile" element={<Navigate to="/" />} />
           <Route path="/about" element={<About me={view} />} />
-          <Route path="/plan" element={gate('plan', <Plan me={view} />)} />
+          <Route path="/plan" element={<Navigate to="/" />} />
           <Route path="/reviews" element={<Reviews me={view} />} />
           <Route path="/kpis" element={gate('kpis', <Kpis me={view} />)} />
-          <Route path="/letters" element={gate('letters', <Letters me={view} />)} />
+          <Route path="/letters" element={<Navigate to="/" />} />
           <Route path="/notifications" element={<Notifications me={me} />} />
           <Route path="/chat" element={gate('chat', <Chat me={view} onRead={() => rpc<number>('chat_unread').then((u) => setUnread(Number(u) || 0)).catch(() => null)} />)} />
           <Route path="/install" element={<Navigate to="/notifications" />} />
           <Route path="/collections" element={<Navigate to="/" />} />
           <Route path="/targets" element={gate('targets', <Targets me={view} />)} />
           <Route path="/reports" element={<Reports me={view} />} />
-          <Route path="/penalties" element={gate('penalties', <Penalties me={view} />)} />
-          <Route path="/payroll" element={gate('payroll', <Payroll me={view} />)} />
+          <Route path="/penalties" element={<Navigate to="/" />} />
+          <Route path="/payroll" element={<Navigate to="/" />} />
           <Route path="/admin" element={adminHome} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
@@ -214,31 +202,24 @@ function menuHubs(me: Me): Hub[] {
   const manager = me.manages_operations || me.manages_collections || has(me, 'admin', 'hr_admin', 'ops_head', 'collections_head', 'zm', 'bm', 'ba', 'manager');
   const off = (p: string) => (me.hidden_pages ?? []).includes(p);
   const staff = has(me, 'admin', 'hr_admin');
-  const reports = (!me.ops_blind && ['tracker', 'status', 'live', 'history'].some((k) => !off(k))) || (has(me, 'admin', 'hr_admin', 'ops_head', 'auditor', 'leadership') && !off('attrition'));
+  const reports = !me.ops_blind && ['tracker', 'status', 'live', 'history'].some((k) => !off(k));
   const h: Hub[] = [
     { key: 'home', label: 'Home', ico: 'home', items: [{ to: '/', label: 'Home' }] },
     { key: 'day', label: 'My day', ico: 'day', items: [
       ...(entersFigures(me) || me.has_kpis ? [{ to: '/productivity', label: entersFigures(me) ? 'Daily update' : 'My update' }] : []),
-      ...(entersFigures(me) && !off('plan') ? [{ to: '/plan', label: 'Check-in & plan' }] : []),
-      ...(off('attendance') ? [] : [{ to: '/attendance', label: 'Attendance & leave' }])] },
+    ] },
     { key: 'perf', label: 'Performance', short: 'Perform', ico: 'target', items: [
       ...((me.has_kpis || manager) && !off('kpis') ? [{ to: '/kpis', label: manager ? 'KPIs & attributes' : 'My KPIs' }] : []),
       ...(manager && !off('reviews') ? [{ to: '/reviews', label: 'Reviews & scores' }] : [{ to: '/reviews', label: 'My review' }]),
       ...(!me.ops_blind && !off('targets') ? [{ to: '/targets', label: 'Targets' }] : [])] },
     { key: 'team', label: 'My team', short: 'Team', ico: 'team', items: [
       ...(manager && !off('team') ? [{ to: '/team', label: 'Team & daily review' }] : []),
-      ...(!off('payroll') && (manager || staff) ? [{ to: '/payroll', label: 'Payroll' }] : []),
-      ...(manager && !off('penalties') ? [{ to: '/penalties', label: 'Penalties' }] : [])] },
+    ] },
     { key: 'work', label: 'Chat & tasks', short: 'Chat', ico: 'chat', items: [
       ...(off('chat') ? [] : [{ to: '/chat', label: 'Chat' }]),
       ...(off('tasks') ? [] : [{ to: '/tasks', label: 'Tasks' }])] },
     { key: 'reports', label: 'Reports', ico: 'chart', items: reports ? [{ to: '/reports', label: 'Reports' }] : [] },
     { key: 'alerts', label: 'Notifications', short: 'Alerts', ico: 'bell', items: [{ to: '/notifications', label: 'Notifications' }] },
-    { key: 'me', label: 'My records', short: 'Records', ico: 'user', items: [
-      ...(off('letters') ? [] : [{ to: '/letters', label: 'Letters & salary slips' }]),
-      ...(!off('payroll') && !(manager || staff) ? [{ to: '/payroll', label: 'My pay statement' }] : []),
-      ...(!manager && !off('penalties') ? [{ to: '/penalties', label: 'Penalties' }] : []),
-      ...(paused(me, 'hr_docs') ? [] : [{ to: '/profile', label: 'My profile' }])] },
   ];
   if (staff) h.push({ key: 'admin', label: 'Admin', ico: 'gear', items: [{ to: '/admin', label: 'Admin' }] });
   else if (has(me, 'auditor', 'leadership') && !off('adm_log')) h.push({ key: 'admin', label: 'Activity log', ico: 'gear', items: [{ to: '/admin?s=log', label: 'Activity log' }] });

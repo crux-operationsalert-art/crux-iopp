@@ -4,7 +4,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Me, rpc, select } from '../lib/api';
 import { ROLE_NAMES } from '../lib/messages';
 import { Certify } from './Certify';
-import { ProfileForm } from './Onboard';
 import { label, time } from '../lib/format';
 import { Card, Empty, ErrorBox, Loading, Tabs, useLoad } from '../components/ui';
 import { ActivationBanner } from '../components/Onboarding';
@@ -176,7 +175,6 @@ function Resolver({ me, t, onDone }: { me: Me; t: Task; onDone: () => void }) {
   const [ok, setOk] = useState('');
   const [act, setAct] = useState<any>(null);
   const [rate, setRate] = useState({ rate: '', earns_on: 'entry', valid_from: me.today.slice(0, 8) + '01' });
-  const [sal, setSal] = useState({ amount: '', from: me.today });
   const [nm, setNm] = useState({ name: '', mobile: '', role: 'executive', designation: '', department: '' });
   const sid = useLoad(() => select('tasks', 'subject_id', (b) => b.eq('id', t.id)).then((r: any[]) => r[0]?.subject_id ?? null), [t.id]);
   const subject = sid.data as string | null;
@@ -214,15 +212,6 @@ function Resolver({ me, t, onDone }: { me: Me; t: Task; onDone: () => void }) {
         }, 'Added. Send them the message below; they choose their clients in My day.')}>Add and create onboarding message</button>
         {act && <ActivationBanner a={act} sender={me.full_name} onClose={() => setAct(null)} />}</div>}
 
-      {t.kind === 'profile_incomplete' && (subject === me.person_id
-        ? <ProfileForm me={me} embedded onDone={() => run(() => fixedThen('Profile completed'), 'Profile saved.', true)} />
-        : <p className="small muted">This person completes their own profile at their next sign-in (the app does not let them in until it is complete). You can remind them, or reply below.</p>)}
-
-      {t.kind === 'salary_missing' && <div className="row" style={{ alignItems: 'end' }}>
-        <label className="field">Monthly gross ₹<input type="number" min={1} value={sal.amount} onChange={(e) => setSal({ ...sal, amount: e.target.value })} /></label>
-        <label className="field">Effective from<input type="date" value={sal.from} onChange={(e) => setSal({ ...sal, from: e.target.value })} /></label>
-        <button className="btn primary" disabled={!sal.amount || busy || !subject} onClick={() => run(async () => {
-          await rpc('set_salary', { p_person: subject, p_monthly_gross: Number(sal.amount), p_effective_from: sal.from, p_note: 'Entered from task' }); await fixedThen('Salary entered'); }, 'Salary saved.', true)}>Save salary</button></div>}
 
       {t.kind === 'missing_rate' && <div className="stack">
         <div className="row" style={{ alignItems: 'end' }}>
@@ -243,7 +232,7 @@ function Resolver({ me, t, onDone }: { me: Me; t: Task; onDone: () => void }) {
       {(t.kind === 'missed_submission' || t.kind === 'collections_missing') && !isAdmin && t.ref_date && (
         <p className="small muted">If Admin reopens {t.ref_date}, enter the figures from <Link to={`/productivity?date=${t.ref_date}`}>My day</Link>. Otherwise give the reason below and ask Admin to resolve.</p>)}
 
-      {!['missing_rate', 'salary_missing'].includes(t.kind) && !(t.kind === 'target_reopen' && isAdmin) && <>
+      {!['missing_rate'].includes(t.kind) && !(t.kind === 'target_reopen' && isAdmin) && <>
         <label className="field">{t.category === 'miss' ? 'Reason for the miss and what was done' : t.kind === 'assigned' ? 'Update' : 'Note'}<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         <div className="row">
           <button className="btn" disabled={busy || !note.trim()} onClick={() => run(() => rpc('task_reply', { p_task: t.id, p_note: note }), 'Saved.', true)}>{t.kind === 'assigned' ? 'Save update' : 'Save reason'}</button>

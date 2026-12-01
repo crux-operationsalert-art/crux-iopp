@@ -4,8 +4,8 @@ import { findAnswers, forPeople, guessDesk, sectionHelp } from '../web/src/lib/h
 
 describe('Need help', () => {
   it('answers app questions from the guide', () => {
-    expect(findAnswers('how to apply leave')[0].q).toBe('How do I apply for leave?');
-    expect(findAnswers('how to apply leave').map((f) => f.q)).not.toContain('How do I install the app?');
+    expect(findAnswers('how do I send my daily figures')[0].q).toBe('How do I send my daily update?');
+    expect(findAnswers('how to apply leave')).toEqual([]);   // D-155: leave is no longer in the tool
     expect(findAnswers('how do i correct a sent figure')[0].q).toBe('I made a mistake after sending');
     expect(findAnswers('I forgot password')[0].q).toMatch(/password/);
     expect(findAnswers('notifications not coming')[0].q).toMatch(/notifications/);
@@ -18,7 +18,7 @@ describe('Need help', () => {
   });
   it('has a ? note for page and section titles', () => {
     expect(sectionHelp('My day')).toMatch(/daily update/);
-    expect(sectionHelp('Police verification — 3 of 5 done')).toMatch(/Compulsory/);
+    expect(sectionHelp('Police verification — 3 of 5 done')).toBeNull();   // D-155: removed
     expect(sectionHelp('Something unknown')).toBeNull();
   });
 });

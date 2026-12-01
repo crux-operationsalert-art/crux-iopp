@@ -16,10 +16,8 @@ describe('Reach of report pages (D-125)', () => {
     const c = (await as(db, A.admin, `select access_card() j`))[0].j;
     const pg = (k: string) => c.pages.find((p: any) => p.key === 'page:' + k);
     expect(pg('tracker').scopes).toEqual(['self', 'team']);
-    expect(pg('attrition').scopes).toEqual(['team']);
     expect(pg('tasks').scopes).toBeNull();
     await expectError(set('tasks', 'executive', 'team'), /cannot be limited/);
-    await expectError(set('attrition', 'auditor', 'self'), /cannot be limited/);
     await expectError(set('tracker', 'admin', 'team'), /fixed/);
     await expectError(as(db, A.bm1, `select page_set('page:tracker','bm','team')`), /Only Admin/);
   });

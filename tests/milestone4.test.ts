@@ -54,23 +54,6 @@ describe('Self-service clients', () => {
   });
 });
 
-describe('Automatic attendance', () => {
-  it('present when reported, pending while the window is open, absent after it closes; a manager confirmation wins', async () => {
-    await db.exec(`update settings set value = '"2026-11-01"' where key = 'go_live_date'`);   // fixtures park go-live in 2099
-    let b = await as(db, A.bm1, `select full_name, day_status, day_category, day_confirmed from attendance_board($1,$1,$2)`, [D, P.bm1]);
-    expect(b.find((x: any) => x.full_name === 'SYNTH Exec One')).toMatchObject({ day_status: 'present', day_category: 'Present', day_confirmed: false });
-    expect(b.find((x: any) => x.full_name === 'SYNTH Exec Two')).toMatchObject({ day_status: 'pending' });
-    await clock(db, '2026-11-11T11:00:00+05:30');
-    b = await as(db, A.bm1, `select full_name, day_status, day_sub from attendance_board($1,$1,$2)`, [D, P.bm1]);
-    expect(b.find((x: any) => x.full_name === 'SYNTH Exec Two')).toMatchObject({ day_status: 'absent', day_sub: 'No show (not informed)' });
-    await as(db, A.bm1, `select * from set_attendance($1,$2,'half_day','Left at 2 pm, informed')`, [P.e2, D]);
-    b = await as(db, A.bm1, `select full_name, day_status, day_category, day_sub, day_confirmed from attendance_board($1,$1,$2)`, [D, P.bm1]);
-    expect(b.find((x: any) => x.full_name === 'SYNTH Exec Two')).toMatchObject({ day_status: 'half_day', day_category: 'Present', day_sub: 'Half day', day_confirmed: true });
-    const mine = await as(db, A.e1, `select full_name, present from attendance_board('2026-11-02',$1)`, [D]);
-    expect(mine.length).toBe(1);
-    await expectError(as(db, A.e3, `select * from attendance_board($1,$1,$2)`, [D, P.bm1]), /Not in your team/);
-  });
-});
 
 describe('Zonal Tracker built by the tool', () => {
   it('targets × rate, MTD from entries less cancellations, today = MTD − yesterday, scoped to the viewer', async () => {
