@@ -61,7 +61,6 @@ export default function About({ me }: { me: Me }) {
         <ul className="about-list">
           <li><b>Confidentiality:</b> everything you see in CRUX is confidential and for your CRUX work only.</li>
           <li><b>Truthful reporting:</b> figures must be true, complete and on time; corrections are made in the app with a note.</li>
-          <li><b>Leave &amp; holidays:</b> apply and see your balance under <Link to="/attendance">Attendance &amp; leave</Link>.</li>
           <li><b>Penalties:</b> only under an approved policy, recorded with a reason — see <Link to="/penalties">Penalties</Link>.</li>
           <li><b>Police verification:</b> compulsory for everyone; HR records it.</li>
         </ul>

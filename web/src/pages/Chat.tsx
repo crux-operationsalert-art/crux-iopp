@@ -1,7 +1,7 @@
 import { HelpTip } from '../components/HelpTip';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Me, rpc, paused } from '../lib/api';
+import { Me, rpc } from '../lib/api';
 import { nice } from '../lib/format';
 import { Icon } from '../components/Icon';
 import { Empty, ErrorBox, Loading, useLoad } from '../components/ui';
@@ -219,12 +219,12 @@ function Conversation({ me, id, thread, onBack, onChange }: { me: Me; id: string
 
 type Turn = { who: 'me' | 'bot'; text: string; answers?: Faq[]; desk?: Desk | null; asked?: string; routed?: boolean };
 const STORE = 'crux-help-chat';
-const STARTERS = ['How do I send my daily update?', 'I made a mistake after sending', 'How do I apply for leave?', 'How do I complete my profile?', 'I am not getting notifications', 'How do I declare my salary?'];
+const STARTERS = ['How do I send my daily update?', 'I made a mistake after sending', 'Pending by age does not tally', 'I am not getting notifications'];
 
 /** Need help (D-102): app questions answered on the spot; operations / HR / finance / app-support questions go to the desk's people. */
 function HelpChat({ me, onBack, onAsked, threads, openThread }: { me: Me; onBack: () => void; onAsked: (id: string) => void; threads: Thread[]; openThread: (id: string) => void }) {
   // starters about paused functions are not offered (D-150)
-  const starters = STARTERS.filter((q) => !(/leave/i.test(q) && paused(me, 'attendance')) && !(/profile/i.test(q) && paused(me, 'hr_docs')) && !(/salary/i.test(q) && paused(me, 'payroll')));
+  const starters = STARTERS;
   const desks = useLoad(() => rpc<DeskInfo[]>('help_desks'), []);
   const [turns, setTurns] = useState<Turn[]>(() => { try { return JSON.parse(sessionStorage.getItem(STORE) ?? '[]'); } catch { return []; } });
   const [text, setText] = useState('');

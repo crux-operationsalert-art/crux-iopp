@@ -1,3 +1,4 @@
+import { Toaster } from './components/Toast';
 import { SignOutButton } from './components/SignOut';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -142,6 +143,7 @@ export default function App() {
         </div>
       </aside>
       <main className="main">
+        <Toaster />
         {realAdmin && <PreviewBar value={preview} onChange={setPrev} hidden={prevPages?.key === preview ? prevPages.hidden.length : 0} limited={prevPages?.key === preview ? Object.keys(prevPages.limited).length : 0} />}
         <button className="btn ghost sm hamburger desktop-only" aria-label={side ? 'Hide menu' : 'Show menu'} aria-expanded={side} onClick={() => setSide(!side)}><Icon name="menu" size={18} /> Menu</button>
         {!TRAINING && !isStandalone() && !hideInstall && loc.pathname !== '/notifications' && <div className="banner info row" style={{ marginBottom: 10 }}>

@@ -1,3 +1,4 @@
+import { toast } from '../components/Toast';
 import { useEffect, useState } from 'react';
 import { Fn, Me, rpc } from '../lib/api';
 import { num, time } from '../lib/format';
@@ -47,6 +48,7 @@ export function Certify({ me, date, fn, blockers, existing, onDone }: { me: Me; 
       const p = fn === 'operations' ? Object.fromEntries(M.map((k) => [k, val[k] === undefined || val[k] === '' ? T[k] + O[k] : Number(val[k])]))
         : money === '' ? null : { received: Number(money) };
       await rpc('certify_team_detail', { p_work_date: date, p_function: fn, p_certified: p, p_reason: reason || null });
+      toast('Team certified for ' + date.split('-').reverse().join('-'));
       onDone();
     } catch (e) { setErr(e); } finally { setBusy(false); }
   }
@@ -88,7 +90,7 @@ function Blockers({ date, fn, rows, onDone, depth = 0 }: { date: string; fn: Fn;
   const [why, setWhy] = useState<Record<string, string>>({});
   async function mark(b: Blocker, status: string) {
     setErr(null);
-    try { await rpc('set_member_status', { p_person: b.person_id, p_work_date: date, p_status: status, p_reason: why[b.person_id!] || (status === 'absent' ? 'Absent' : 'On leave'), p_function: fn }); onDone(); }
+    try { await rpc('set_member_status', { p_person: b.person_id, p_work_date: date, p_status: status, p_reason: why[b.person_id!] || (status === 'absent' ? 'Absent' : 'On leave'), p_function: fn }); toast(`${b.full_name} marked ${status === 'absent' ? 'absent' : 'on leave'}`); onDone(); }
     catch (e) { setErr(e); }
   }
   return (
@@ -114,7 +116,7 @@ function ActFor({ date, fn, manager, onDone, depth }: { date: string; fn: Fn; ma
   const [err, setErr] = useState<unknown>(null);
   const [reason, setReason] = useState('');
   const open = (st.data ?? []).filter((r) => !r.resolved);
-  async function certify() { setErr(null); try { await rpc('certify_for', { p_manager: manager.person_id, p_work_date: date, p_function: fn, p_reason: reason || null }); st.reload(); onDone(); } catch (e) { setErr(e); } }
+  async function certify() { setErr(null); try { await rpc('certify_for', { p_manager: manager.person_id, p_work_date: date, p_function: fn, p_reason: reason || null }); toast(`Certified for ${manager.full_name}`); st.reload(); onDone(); } catch (e) { setErr(e); } }
   return (
     <div className="card stack" style={{ padding: 10, marginLeft: 14, gap: 6 }}>
       <div className="small">Acting for <b>{manager.full_name}</b> (away). Their team today:</div>

@@ -1,3 +1,4 @@
+import { toast } from '../components/Toast';
 import { HelpTip } from '../components/HelpTip';
 import { Fragment, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -86,7 +87,7 @@ function TodayView({ me }: { me: Me }) {
 function PersonDetail({ person, date, fn, name }: { person: string; date: string; fn: Fn; name: string }) {
   const d = useLoad(() => fn === 'operations'
     ? select('productivity_lines', 'client_location_id,entry,closure,cancelled,source,reason,client_locations(clients(name),locations(name))', (b) => b.eq('person_id', person).eq('work_date', date))
-    : select('collection_entries', 'amount_received,amount_reconciled,recon_status,reference,clients(name)', (b) => b.eq('person_id', person).eq('collection_date', date)), [person, date, fn]);
+    : select('collection_daily', 'bill_count,bill_amount,rcv_lt30,rcv_30_90,rcv_90_180,rcv_gt180,rec_lt30,rec_30_90,rec_90_180,rec_gt180,clients(name),branches(name)', (b) => b.eq('person_id', person).eq('entry_date', date)), [person, date, fn]);
   const [ed, setEd] = useState<{ cl: string; e: string; c: string; x: string; note: string; remove: boolean } | null>(null);
   const [err, setErr] = useState<unknown>(null);
   async function save() {
@@ -94,6 +95,7 @@ function PersonDetail({ person, date, fn, name }: { person: string; date: string
     try {
       await rpc('correct_team_line', { p_person: person, p_date: date, p_client_location: ed.cl, p_entry: Number(ed.e || 0), p_closure: Number(ed.c || 0),
         p_cancelled: Number(ed.x || 0), p_note: ed.note, p_remove: ed.remove });
+      toast(ed.remove ? `Entry removed — ${name.split(' ')[0]} is told` : `${name.split(' ')[0]}'s figures updated — they are told`);
       setEd(null); d.reload();
     } catch (e) { setErr(e); }
   }
@@ -108,7 +110,9 @@ function PersonDetail({ person, date, fn, name }: { person: string; date: string
             <td><div className="row" style={{ justifyContent: 'flex-end' }}>
               <button className="btn sm" onClick={() => setEd({ cl: x.client_location_id, e: String(x.entry), c: String(x.closure), x: String(x.cancelled), note: '', remove: false })}>Edit</button>
               <button className="btn sm" onClick={() => setEd({ cl: x.client_location_id, e: '0', c: '0', x: '0', note: '', remove: true })}>Remove</button></div></td></tr>
-        : <tr key={i}><td>{x.clients?.name}</td><td className="num">₹{num(x.amount_received)}</td><td className="num">₹{num(x.amount_reconciled)}</td><td><Pill status={x.recon_status} /></td></tr>)}</tbody></table>
+        : (() => { const rcv = ['lt30', '30_90', '90_180', 'gt180'].reduce((a, k) => a + Number(x['rcv_' + k] ?? 0), 0), rec = ['lt30', '30_90', '90_180', 'gt180'].reduce((a, k) => a + Number(x['rec_' + k] ?? 0), 0);
+            return <tr key={i}><td>{x.clients?.name} · {x.branches?.name}</td><td className="num" title="Received today">₹{num(rcv)}</td><td className="num" title="Reconciled today">₹{num(rec)}</td>
+              <td className="num" title="Bills raised today">{num(x.bill_count ?? 0)} bill{Number(x.bill_count) === 1 ? '' : 's'} · ₹{num(x.bill_amount ?? 0)}</td></tr>; })())}</tbody></table>
       {ed && (
         <div className="banner info stack">
           <b>{ed.remove ? `Remove this entry for ${name}` : `Correct ${name}'s entry`}</b>

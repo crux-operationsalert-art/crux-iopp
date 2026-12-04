@@ -1,3 +1,4 @@
+import { toast } from './Toast';
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Me, rpc } from '../lib/api';
@@ -30,7 +31,7 @@ export function DailyBoard({ me, date, onEnter, onChanged }: { me: Me; date: str
   const [only, setOnly] = useState<'all' | 'action' | 'mine'>('all');
   const [limit, setLimit] = useState(15);
   const d = b.data;
-  const act = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); setErr(null); setMsg(''); try { await fn(); setMsg(ok); b.reload(); onChanged?.(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const act = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); setErr(null); setMsg(''); try { await fn(); setMsg(ok); toast(ok); b.reload(); onChanged?.(); } catch (e) { setErr(e); } finally { setBusy(false); } };
   const name = (id: string) => (id === me.person_id ? 'You' : d?.people[id]?.name ?? '—');
   const remind = (ids: string[]) => act(async () => { const k = await rpc<number>('nudge_people', { p_people: ids, p_date: date }); if (!k) throw new Error('Already reminded in the last 30 minutes.'); }, `Reminder sent to ${ids.length} person(s).`);
   const absent = (ids: string[]) => { const r = window.prompt(`Reason for marking ${ids.map(name).join(', ')} absent on ${date}`); if (r && r.trim())

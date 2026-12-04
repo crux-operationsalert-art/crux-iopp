@@ -19,7 +19,8 @@ export function TodayHero({ me, day, j }: { me: Me; day: any; j: Journey | null 
   const st: string | null = day?.status?.status ?? (day?.rows?.length ? 'pending' : null);
   const sent = st && !['pending', 'draft'].includes(st);
   const rows = day?.rows?.length ?? 0;
-  const done = (day?.rows ?? []).filter((r: any) => r.entry != null && r.closure != null).length;
+  // the same test as My day (D-158): every count and all six pending-by-age boxes
+  const done = (day?.rows ?? []).filter((r: any) => ['entry', 'logged', 'closure', 'cancelled', 'tat_0_1', 'tat_1_2', 'tat_2_4', 'tat_4_7', 'tat_7_15', 'tat_15p'].every((k) => r[k] != null)).length;
   return (
     <section className="hero" aria-label="Today">
       <div className="hero-top">
@@ -38,7 +39,7 @@ export function TodayHero({ me, day, j }: { me: Me; day: any; j: Journey | null 
           <div className="hero-line">{st === 'draft' ? `${done} of ${rows} clients filled — not sent yet` : `${rows} client${rows === 1 ? '' : 's'} to update`}</div>
           <div className="hero-sub">{day.window === 'open' ? <Countdown to={day.deadline} prefix="Closes at midnight · " /> : day.window === 'grace' ? <>Late window · <Countdown to={day.grace_deadline} /></> : day.window === 'closed' ? 'Closed — ask Admin to reopen' : null}</div>
           <Link className="btn hero-cta" to="/productivity">{st === 'draft' ? 'Finish and send' : "Send today's update"}</Link>
-          <div className="hero-hint">Yesterday's figures are already filled in — change only what moved.</div>
+          <div className="hero-hint">{st === 'draft' && done < rows ? 'Pending by age still needed on ' + (rows - done) + ' — or fill everything from the portal file in My day.' : 'Tip: in My day, “Fill from the portal file” fills the counts for you.'}</div>
         </div>)) : (
         <div className="hero-body"><div className="hero-sub">{entersNothing(me)}</div></div>)}
     </section>
@@ -70,7 +71,7 @@ export function JourneyCard({ j }: { j: Journey }) {
         <div className="small muted" style={{ marginBottom: 6 }}>Longest streaks in your team{t.reporting ? ` · ${t.reported_today} of ${t.reporting} sent today` : ''}</div>
         <ol>{t.top!.map((p, n) => <li key={n} className={p.me ? 'me' : ''}><span className="small muted">{n + 1}</span><span className="nm">{p.name}</span><span className="small"><Icon name="flame" size={14} /> {p.streak}</span></li>)}</ol>
       </div>}
-      <p className="small muted" style={{ margin: '8px 0 0' }}>On time 10 points, before 7 pm 5 more, late 4. Your streak counts working days sent on time; holidays and leave do not break it.</p>
+      <p className="small muted" style={{ margin: '8px 0 0' }}>On time 10 points, before 7 pm 5 more, late 4. Your streak counts working days sent on time; holidays do not break it.</p>
     </section>
   );
 }

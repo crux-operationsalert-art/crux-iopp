@@ -400,6 +400,41 @@ try {
     for (const c of ['What needs to be done', 'My team', 'Peer', 'SYNTH ZM']) if (!(await page.getByRole('dialog').getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} assign form missing ${c}`);
     await page.screenshot({ path: `${OUT}${vp.name}-assign.png` });
     await page.getByRole('button', { name: 'Close', exact: true }).click(); await page.waitForTimeout(200);
+    // D-158/159: a day not sent yet — portal file fill, the list of what is still needed, the message preview without attendance
+    {
+      const saved = R.my_day;
+      R.my_day = { ...saved, status: { status: 'draft', submitted_at: null, late: false }, money: [],
+        rows: [{ ...saved.rows[0] }, { client_location_id: 'cl2', client: 'SYNTH IDBI', location: 'Delhi', process: 'Verification', entry: null, logged: null, closure: null, cancelled: null,
+          rate: 750, billable_event: 'entry', opening_pending: null, source: null, tat_0_1: null, tat_1_2: null, tat_2_4: null, tat_4_7: null, tat_7_15: null, tat_15p: null, tat_note: null }] };
+      await go('/productivity', 'myday-draft', ['Fill from the portal file', 'Daily message — preview (not sent yet)', 'Not sent yet']);
+      const msg = await page.locator('main textarea').first().inputValue().catch(() => '');
+      if (/Attendance|Shrinkage/.test(msg)) fails.push(`${vp.name} message still has attendance lines`);
+      if (!/Entry 10/.test(msg)) fails.push(`${vp.name} message missing the Entry figure`);
+      await page.getByRole('button', { name: 'Show what is left' }).click(); await page.waitForTimeout(300);
+      for (const c of ['Still needed before you can send', 'SYNTH IDBI', 'Pending by age (all six boxes']) if (!(await page.getByRole('dialog').getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} what-is-left: missing "${c}"`);
+      await page.screenshot({ path: `${OUT}${vp.name}-myday-left.png` });
+      await page.getByRole('dialog').getByRole('button', { name: 'Fill' }).first().click(); await page.waitForTimeout(300);
+      if (await page.getByRole('dialog').isVisible().catch(() => false)) fails.push(`${vp.name} what-is-left did not close on Fill`);
+      // a made-up Point MIS: one case received today with two points, one older case pending, one closed today
+      const X = createRequire(import.meta.url)('xlsx');
+      const day = today.split('-').reverse().join('-'), old = '31-10-2026';   // the mock's today (3 Nov) and three days before
+      const H = ['Branch', 'Case ID', 'Client Code', 'Area Office', 'Applicant Name', 'Created Date', 'Status', 'Report Status', 'Completed Date'];
+      const ws = X.utils.aoa_to_sheet([H, ['IDBI DELHI RAC', 'K1', 'SYNTH IDBI', 'DELHI ZONE', 'TEST', day + ' 10:00', 'Pending', 'Pending', '-'], ['IDBI DELHI RAC', 'K1', 'SYNTH IDBI', 'DELHI ZONE', 'TEST', day + ' 10:05', 'Pending', 'Pending', '-'],
+        ['IDBI DELHI RAC', 'K2', 'SYNTH IDBI', 'DELHI ZONE', 'TEST', old, 'Pending', 'Pending', '-'], ['IDBI DELHI RAC', 'K3', 'SYNTH IDBI', 'DELHI ZONE', 'TEST', old, 'Completed', 'Positive', day]]);
+      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Point MIS'); X.writeFile(wb, `${OUT}mis-test.xlsx`);
+      await page.getByText('Fill from the portal file').first().click(); await page.waitForTimeout(200);
+      await page.locator('.mis input[type=file]').setInputFiles(`${OUT}mis-test.xlsx`); await page.waitForTimeout(900);
+      for (const c of ['4 points in 3 cases', 'Cases (one Case ID)', 'DELHI ZONE', 'Will fill: SYNTH IDBI · Delhi (R 1 · C 1 · X 0 · pending 2)']) if (!(await page.locator('.mis').getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} portal file: missing "${c}"`);
+      await page.screenshot({ path: `${OUT}${vp.name}-myday-file.png`, fullPage: true });
+      await page.getByRole('button', { name: /Fill 1 row in My day/ }).click(); await page.waitForTimeout(400);
+      if (!(await page.getByText(/Filled 1 client row from the file/).first().isVisible().catch(() => false))) fails.push(`${vp.name} portal file: no confirmation after filling`);
+      if ((await page.getByLabel('Received for SYNTH IDBI Delhi').inputValue().catch(() => '')) !== '1') fails.push(`${vp.name} portal file: Received not filled`);
+      if ((await page.getByLabel('Pending 2–4 d for SYNTH IDBI Delhi').inputValue().catch(() => '')) !== '1') fails.push(`${vp.name} portal file: pending by age not filled`);
+      await page.waitForTimeout(1500);
+      if (!(await page.getByText(/Saved — not sent yet/).first().isVisible().catch(() => false))) fails.push(`${vp.name} no "Saved" notice after the figures saved`);
+      await page.screenshot({ path: `${OUT}${vp.name}-myday-filled.png`, fullPage: true });
+      R.my_day = saved;
+    }
     await go('/productivity', 'myday-drill', ['SYNTH IDBI']);
     await page.getByRole('button', { name: 'Details' }).first().click(); await page.waitForTimeout(400);
     for (const c of ['Roll-up today', "SYNTH BM Nashik's team (2)", 'Validate becomes available']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} drill-down missing ${c}`);

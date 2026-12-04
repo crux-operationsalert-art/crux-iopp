@@ -114,7 +114,7 @@ export const FAQ: Faq[] = [
   { q: 'Where are the reports and the Zonal Tracker?', k: ['tracker', 'zonal', 'revenue status', 'report', 'download'], link: ['/reports', 'Open Reports'],
     a: 'Open Reports: Zonal Tracker (downloadable), Revenue Status, daily submissions and history. You see what your role allows.' },
   { q: 'How do streaks, points and levels work?', k: ['streak', 'points', 'level', 'badge', 'gold', 'silver', 'platinum'],
-    a: 'Each working day sent on time adds to your streak (holidays and leave do not break it). On time is 10 points, before 7 pm 5 more, late 4; a complete profile is 50 once. Levels: Silver 150, Gold 400, Platinum 800.' },
+    a: 'Each working day sent on time adds to your streak (holidays do not break it). On time is 10 points, before 7 pm 5 more, late 4. Levels: Silver 150, Gold 400, Platinum 800.' },
   { q: 'What does online / away / on leave mean in Chat?', k: ['online', 'available', 'away', 'status', 'presence'],
     a: 'Online: the app is open now. Gets alerts: not in the app, but alerts reach their phone or computer. On leave / Day off: not working today. Last seen shows when they last opened the app.' },
   { q: 'How do I add a team member?', k: ['add member', 'new joinee', 'new person', 'onboard', 'invite'], link: ['/team', 'Open My team'],

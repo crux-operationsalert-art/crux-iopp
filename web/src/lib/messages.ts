@@ -40,9 +40,10 @@ export function onboardingMessage(a: Activation, o: { sender: string; role?: str
     '*Every working day*',
     '• *My day* → under *My clients*, tick the clients you work on (untick ones you don\'t). Only ticked clients appear for entry.',
     `• *My day* → enter Received / Entry / Closed / Cancelled and pending by age for each client & location (yesterday's pending rolls over by itself) → *Submit* before midnight (late window till 10:00 next morning).`,
-    '• Submitting your figures also marks your attendance (no check-in needed). After submitting, tap *Copy message* and paste it in your WhatsApp group.',
+    '• Tip: in *My day*, *Fill from the portal file* reads the Point MIS you download from the client portal and fills the counts for you — check them and send.',
+    '• After sending, tap *Copy message* and paste it in your WhatsApp group.',
     ...(isBA ? ['• As a Business Associate, enter your branch\'s figures the same way; your CRUX manager reviews and certifies them.'] : []),
-    ...(leader ? ['• *My team* → see who has submitted, correct or remove a wrong entry with a note, add team members, and certify the team total (a reason is needed if your total differs from the team roll-up). *Attendance* → confirm your team\'s attendance and approve leave.'] : []),
+    ...(leader ? ['• *My team* → see who has submitted, correct or remove a wrong entry with a note, add team members, and certify the team total (a reason is needed if your total differs from the team roll-up).'] : []),
     '',
     'Never share your password or this code with anyone. If the code expires, ask me for a new one.',
     `— ${o.sender}`,
@@ -51,42 +52,44 @@ export function onboardingMessage(a: Activation, o: { sender: string; role?: str
 }
 
 export type DayLine = { zone: string; location: string; client: string; entry: number; closure: number; cancelled: number;
-  mtd_entry: number; mtd_closure: number; mtd_cancelled: number; wip?: number | null; people?: number };
-export type Att = { status?: string | null; in?: string | null; out?: string | null; shrinkage?: number | null;
-  team?: { people: number; present: number; late: number; leave: number; absent: number; not_marked: number } | null };
-export type Money = { collected_today: number; collected_mtd: number; billed_today?: number; billed_mtd?: number } | null;
+  mtd_entry: number; mtd_closure: number; mtd_cancelled: number; wip?: number | null; people?: number;
+  logged?: number | null; buckets?: (number | null)[] | null; rollover?: number | null };
+export type Money = { collected_today: number; collected_mtd: number; billed_today?: number; billed_mtd?: number;
+  by?: { client: string; place: string; collected: number; billed: number; bills: number }[] } | null;
+const AGE = ['0–1', '1–2', '2–4', '4–7', '7–15', '15+'];
 
-/** WhatsApp daily summary in the format the zones already post, with every captured number added. */
-export function dailyMessage(o: { date: string; name: string; title?: string; lines: DayLine[]; att: Att; money?: Money;
-  submitted?: { done: number; of: number } | null; note?: string | null }) {
+/** WhatsApp daily summary in the format the zones post (D-158): every number captured in My day — received, entry,
+ *  closed, cancelled, pending with its age split, month to date, and collections. No attendance (removed, D-155). */
+export function dailyMessage(o: { date: string; name: string; title?: string; lines: DayLine[]; money?: Money;
+  submitted?: { done: number; of: number } | null; note?: string | null; draft?: boolean }) {
   const out: string[] = [`*${longDate(o.date)}*${o.title ? ` — ${o.title}` : ''}`, o.name];
-  const a = o.att;
-  if (a.team) {
-    const t = a.team;
-    out.push(`Attendance: ${t.present + t.late}/${t.people} present${t.late ? ` (${t.late} late)` : ''}${t.leave ? ` · ${t.leave} leave` : ''}${t.absent ? ` · ${t.absent} absent` : ''}${t.not_marked ? ` · ${t.not_marked} not reported yet` : ''}`);
-  } else {
-    out.push(`Attendance: ${a.status ?? 'Not reported yet'}`);
-  }
-  out.push(`MTD Shrinkage: ${a.shrinkage == null ? '—' : a.shrinkage.toFixed(1) + '%'}`);
+  if (o.draft) out.push('_Not sent yet — figures may still change_');
   if (o.submitted) out.push(`Submitted: ${o.submitted.done}/${o.submitted.of}`);
   const zones = [...new Set(o.lines.map((l) => l.zone))];
-  const tot = { e: 0, c: 0, x: 0, me: 0, mc: 0, mx: 0 };
+  const tot = { e: 0, l: 0, c: 0, x: 0, p: 0, hasP: false, hasL: false, me: 0, mc: 0, mx: 0 };
   for (const z of zones) {
     const zl = o.lines.filter((l) => l.zone === z);
     for (const loc of [...new Set(zl.map((l) => l.location))]) {
-      out.push('', `*${loc === z ? z : `${z} · ${loc}`}*`);
+      out.push('', `*${!z || loc === z ? loc : `${z} · ${loc}`}*`);
       for (const l of zl.filter((x) => x.location === loc)) {
         tot.e += +l.entry; tot.c += +l.closure; tot.x += +l.cancelled; tot.me += +l.mtd_entry; tot.mc += +l.mtd_closure; tot.mx += +l.mtd_cancelled;
+        if (l.wip != null) { tot.p += +l.wip; tot.hasP = true; }
+        if (l.logged != null) { tot.l += +l.logged; tot.hasL = true; }
+        const ages = (l.buckets ?? []).map((b, i) => (b ? `${AGE[i]}d ${n(b)}` : '')).filter(Boolean).join(', ');
         out.push(`${l.client}: ${n(l.entry)}`);
-        out.push(`   R ${n(l.entry)} · C ${n(l.closure)} · X ${n(l.cancelled)}${l.wip != null ? ` · Pending ${n(l.wip)}` : ''} | MTD R ${n(l.mtd_entry)} · C ${n(l.mtd_closure)} · X ${n(l.mtd_cancelled)}`);
+        out.push(`   R ${n(l.entry)}${l.logged != null ? ` · Entry ${n(l.logged)}` : ''} · C ${n(l.closure)} · X ${n(l.cancelled)}${l.wip != null ? ` · Pending ${n(l.wip)}` : ''}${ages ? ` (${ages})` : ''}`);
+        out.push(`   MTD R ${n(l.mtd_entry)} · C ${n(l.mtd_closure)} · X ${n(l.mtd_cancelled)} · Billable ${n(l.mtd_entry - l.mtd_cancelled)}`);
       }
     }
   }
   if (!o.lines.length) out.push('', 'No client rows today.');
-  else out.push('', `*Total today*: Received ${n(tot.e)} · Closed ${n(tot.c)} · Cancelled ${n(tot.x)} · Billable ${n(tot.e - tot.x)}`,
+  else out.push('', `*Total today*: Received ${n(tot.e)}${tot.hasL ? ` · Entry ${n(tot.l)}` : ''} · Closed ${n(tot.c)} · Cancelled ${n(tot.x)} · Billable ${n(tot.e - tot.x)}${tot.hasP ? ` · Pending ${n(tot.p)}` : ''}`,
     `*MTD*: Received ${n(tot.me)} · Closed ${n(tot.mc)} · Cancelled ${n(tot.mx)} · Billable ${n(tot.me - tot.mx)}`);
-  if (o.money) out.push(`Collections: today ${inr(o.money.collected_today)} · MTD ${inr(o.money.collected_mtd)}` +
-    (o.money.billed_mtd != null ? ` | Bills raised: today ${inr(o.money.billed_today)} · MTD ${inr(o.money.billed_mtd)}` : ''));
+  if (o.money) {
+    out.push('', `*Collections*: today ${inr(o.money.collected_today)} · MTD ${inr(o.money.collected_mtd)}` +
+      (o.money.billed_mtd != null ? ` | Bills raised: today ${inr(o.money.billed_today)} · MTD ${inr(o.money.billed_mtd)}` : ''));
+    for (const c of o.money.by ?? []) if (c.collected || c.billed) out.push(`   ${c.client} · ${c.place}: collected ${inr(c.collected)}${c.bills ? ` · ${n(c.bills)} bill${c.bills === 1 ? '' : 's'} ${inr(c.billed)}` : ''}`);
+  }
   if (o.note) out.push(`Note: ${o.note}`);
   return out.join('\n');
 }

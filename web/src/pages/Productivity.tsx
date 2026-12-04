@@ -8,7 +8,11 @@ import { addDays, iso, label, money, nice, num, time } from '../lib/format';
 import { Card, Countdown, Empty, ErrorBox, Loading, Pill, useLoad } from '../components/ui';
 import { recon } from './Collections';
 import { ClientPicker } from '../components/ClientPicker';
-import DayMessage from './DayMessage';
+import DayMessage, { ownMessage, Rep } from './DayMessage';
+import { MisImport, FileFill } from '../components/MisImport';
+import { toast } from '../components/Toast';
+import { CopyBox } from '../components/ui';
+import type { Money as MsgMoney } from '../lib/messages';
 import { Certify } from './Certify';
 import { ageBuckets, applyMoves, daysBetween } from '../lib/aging';
 import { Celebrate, Journey, useJourney } from '../components/Journey';
@@ -67,6 +71,9 @@ function FiguresDay({ me }: { me: Me }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bk, setBk] = useState(0);
+  const [todo, setTodo] = useState(false);          // the list of what is still needed before sending
+  const [sentMsg, setSentMsg] = useState<string | null>(null);   // the message shown right after sending
+  const lastToast = useRef(0);
   // D-97: yesterday's pending by age, aged forward and moved by today's figures, filled in until the person edits it
   const prev = useLoad(() => rpc<{ client_location_id: string; work_date: string; tat: number[] }[]>('prev_buckets', { p_date: date }).catch(() => []), [date]);
   const auto = useRef<Set<string>>(new Set());
@@ -139,9 +146,19 @@ function FiguresDay({ me }: { me: Me }) {
     const n = v === '' ? null : Math.max(0, Number(v));
     setCash((c) => c.map((x, j) => (j === i ? { ...x, ar: { ...x.ar, [k]: n }, arDirty: true } : x))); dirty.current.cash = true; schedule();
   }
+  /** D-159: the counts worked out from the portal file go into the form; the person checks them and sends as usual. */
+  function applyFile(fill: Record<string, FileFill>) {
+    const ids = Object.keys(fill);
+    setRows((rs) => rs.map((r) => { const f = fill[r.client_location_id]; if (!f) return r;
+      return { ...r, entry: f.entry, logged: f.entry, closure: f.closure, cancelled: f.cancelled, ...Object.fromEntries(B.map(([k], j) => [k, f.buckets[j]])) } as Row; }));
+    ids.forEach((id) => auto.current.delete(id));
+    dirty.current.lines = true; schedule();
+    toast(`Filled ${ids.length} client row${ids.length === 1 ? '' : 's'} from the file — check them, then send`);
+  }
   async function persist() {
     try {
       setErr(null);
+      const did = dirty.current.lines || dirty.current.cash;   // only real saves are confirmed, not a tap in and out of a box
       if (dirty.current.lines) {
         const rs = rsRef.current;
         const lines = rs.filter((r) => (r.entry != null || r.logged != null || r.closure != null || r.cancelled != null) && !rowError(r))
@@ -161,8 +178,14 @@ function FiguresDay({ me }: { me: Me }) {
         if (full.length) await rpc('save_collection_day', { p_date: date, p_rows: full.map((c) => ({ branch_id: c.branch_id, client_id: c.client_id, ...Object.fromEntries(DKS.map((k) => [k, c[k]])) })) });
         if (cs.every((c) => !cashGap(c))) dirty.current.cash = false;
       }
-      setSave('saved'); return true;
-    } catch (e) { setErr(e); setSave('error'); return false; }
+      setSave('saved');
+      const partial = csRef.current.filter((c) => DKS.some((k) => c[k] != null) && !DKS.every((k) => c[k] != null));
+      if (did) {
+        if (partial.length && Date.now() - lastToast.current > 8000) { lastToast.current = Date.now(); toast(`Saved — but collections for ${partial.map((c) => c.client).slice(0, 2).join(', ')} are kept only when every box is filled (0 if none)`, 'warn'); }
+        else if (!partial.length) toast('Saved — not sent yet');
+      }
+      return true;
+    } catch (e) { setErr(e); setSave('error'); toast('Not saved — see the message on the page', 'bad'); return false; }
   }
   async function submit() {
     setBusy(true); setErr(null);
@@ -172,6 +195,8 @@ function FiguresDay({ me }: { me: Me }) {
       const before = journey.data ?? null;
       await rpc('submit_day', { p_work_date: date });
       setConfirm(false); day.reload(); team.reload(); setBk((k) => k + 1);
+      setSentMsg(ownMessage(me, date, msgLines, msgMoney, false));
+      toast('Sent — your figures are submitted');
       const after = await rpc<Journey>('my_journey').catch(() => null);
       setCel({ before, after });
     } catch (e) { setErr(e); } finally { setBusy(false); }
@@ -186,6 +211,32 @@ function FiguresDay({ me }: { me: Me }) {
   const cashMissing = cash.filter(cashGap);
   const untouched = rows.filter((r) => r.entry == null && r.closure == null && r.cancelled == null);
   const ready = rows.length > 0 && !incomplete.length && !wrong.length && !untallied.length && !cashMissing.length;
+  // what the message says: exactly what is on screen (D-158)
+  const prevOf = (r: Row) => (tg.data?.rows ?? []).find((y: any) => y.client_location_id === r.client_location_id)?.prev ?? {};
+  const msgLines: Rep[] = rows.map((r) => { const x = prevOf(r); return { client_location_id: r.client_location_id, zone: '', location: r.location, client: r.client,
+    entry: r.entry ?? 0, logged: r.logged, closure: r.closure ?? 0, cancelled: r.cancelled ?? 0,
+    wip: allBuckets(r) ? pendingOf(r) : netPendency(r), buckets: allBuckets(r) ? B.map(([k]) => r[k]) : null,
+    mtd_entry: Number(x.entry ?? 0) + (r.entry ?? 0), mtd_closure: Number(x.closure ?? 0) + (r.closure ?? 0), mtd_cancelled: Number(x.cancelled ?? 0) + (r.cancelled ?? 0) }; });
+  const msgMoney: MsgMoney = cash.length ? (() => {
+    const by = cash.map((c) => { const today = sumv(c, AGES.map(([k]) => 'rcv_' + k));
+      return { client: c.client, place: c.branch, collected: today, billed: Number(c.bill_amount ?? 0), bills: Number(c.bill_count ?? 0),
+        mtd: sumv(c.mtd, ['r1', 'r2', 'r3', 'r4']) - sumv(c.saved, AGES.map(([k]) => 'rcv_' + k)) + today,
+        bmtd: sumv(c.mtd, ['ba']) - Number(c.saved?.bill_amount ?? 0) + Number(c.bill_amount ?? 0) }; });
+    return { collected_today: by.reduce((a, c) => a + c.collected, 0), collected_mtd: by.reduce((a, c) => a + c.mtd, 0),
+      billed_today: by.reduce((a, c) => a + c.billed, 0), billed_mtd: by.reduce((a, c) => a + c.bmtd, 0), by };
+  })() : null;
+  const goTo = (client: string | null) => {
+    setTodo(false);
+    window.setTimeout(() => {
+      const el = client ? document.querySelector(`[data-client="${CSS.escape(client)}"]`) : document.querySelector('.showcap input.need');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      ((el?.matches('input') ? el : el?.querySelector('input.need, input.bad, input:not([disabled])')) as HTMLInputElement | null)?.focus({ preventScroll: true });
+    }, 50);
+  };
+  const missingOf = (r: Row) => { const m: string[] = [];
+    (['entry', 'logged', 'closure', 'cancelled'] as const).forEach((k) => { if (r[k] == null) m.push(OPS_LABEL[k]); });
+    if (!allBuckets(r)) m.push('Pending by age (all six boxes, 0 where none)');
+    return m; };
 
   return (
     <div className="stack">
@@ -206,6 +257,8 @@ function FiguresDay({ me }: { me: Me }) {
           <summary style={{ cursor: 'pointer' }}><b>My clients</b> <span className="muted small">— tick the clients you work on ({day.data.rows.length} active today). Tap to {day.data.rows.length ? 'change' : 'choose'}.</span></summary>
           <div style={{ marginTop: 10 }}><ClientPicker compact onChanged={() => day.reload()} /></div>
         </details></Card>)}
+      {day.data && !locked && rows.length > 0 && (
+        <MisImport personId={me.person_id} date={date} targets={rows.map((r) => ({ client_location_id: r.client_location_id, client: r.client, location: r.location }))} onApply={applyFile} />)}
       {day.loading && <Loading rows={4} />}
       <ErrorBox error={day.error} retry={day.reload} />
       {day.data && (
@@ -336,19 +389,13 @@ function FiguresDay({ me }: { me: Me }) {
                 <div className="sendbar-in">
                   <div className="sendbar-txt"><b>{rows.length - incomplete.length} of {rows.length}</b> clients filled{cash.length ? ` · collections ${cash.length - cashMissing.length}/${cash.length}` : ''}
                     <div className="progress" aria-hidden><span style={{ width: `${Math.round(((rows.length - incomplete.length) / Math.max(1, rows.length)) * 100)}%` }} /></div></div>
-                  <button className="btn primary" onClick={() => {
-                    if (ready) { setConfirm(true); return; }
-                    // never a dead end: take the person to the first thing still needed
-                    const first = wrong[0] ?? incomplete[0] ?? untallied[0];
-                    const el = first ? document.querySelector(`[data-client="${CSS.escape(first.client)}"]`) : document.querySelector('.showcap input.need');
-                    el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); ((el?.matches('input') ? el : el?.querySelector('input.need, input.bad, input:not([disabled])')) as HTMLInputElement | null)?.focus();
-                  }}>{ready ? 'Review and send' : 'Show what is left'}</button>
+                  <button className="btn primary" onClick={() => (ready ? setConfirm(true) : setTodo(true))}>{ready ? 'Review and send' : 'Show what is left'}</button>
                 </div></div>}
             </div>)}
           {confirm && (
             <Card title="Submit these figures?">
               <p>{nice(date)}: Rollover <b>{num(tot.o)}</b> + Received <b>{num(tot.e)}</b> − Closed <b>{num(tot.c)}</b> − Cancelled <b>{num(tot.x)}</b> = pending <b>{num(tot.p)}</b>; Entry <b>{num(tot.l)}</b> of {num(tot.e)} received; across {rows.length} row(s).</p>
-              <p className="muted small">After you submit, the figures are locked; your manager can correct them with a note, and only an Admin can reopen the day. Submitting also marks your attendance.</p>
+              <p className="muted small">After you submit, the figures are locked; your manager can correct them with a note, and only an Admin can reopen the day.</p>
               <div className="row"><button className="btn primary" disabled={busy} onClick={submit}>{busy ? 'Sending…' : 'Send'}</button><button className="btn" onClick={() => setConfirm(false)}>Back</button></div>
             </Card>)}
           {(st === 'submitted' || st === 'manager_entered') && <div className="banner ok">Submitted {day.data.status.submitted_at ? time(day.data.status.submitted_at) : ''}. Waiting for your manager's review.</div>}
@@ -363,9 +410,32 @@ function FiguresDay({ me }: { me: Me }) {
             </Card>)}
           {mgr && tstat.data && tstat.data.length > 0 && (
             <Certify me={me} date={date} fn="operations" blockers={tstat.data.filter((t: any) => !t.resolved)} existing={cert.data?.[0]} onDone={() => { cert.reload(); tstat.reload(); }} />)}
-          {(st !== 'pending' && st !== 'draft' || (mgr && rows.length === 0)) && (
-            <DayMessage me={me} date={date} wip={Object.fromEntries(rows.map((r) => [r.client_location_id, pendingOf(r)]))} />)}
-          {(st === 'pending' || st === 'draft') && rows.length > 0 && <p className="small muted">After you submit, a ready-to-paste WhatsApp message with all your numbers appears here.</p>}
+          {(rows.length > 0 || mgr) && <DayMessage me={me} date={date} lines={msgLines} money={msgMoney} draft={st === 'pending' || st === 'draft'} />}
+          {todo && (
+            <div className="modal-back" onClick={() => setTodo(false)}>
+              <div className="modal stack" role="dialog" aria-modal="true" aria-labelledby="todo-h" onClick={(e) => e.stopPropagation()}>
+                <div className="row"><h2 id="todo-h" style={{ margin: 0 }}>Still needed before you can send</h2><span className="spacer" /><button className="btn sm ghost" aria-label="Close" onClick={() => setTodo(false)}><Icon name="close" size={16} /></button></div>
+                <p className="small muted" style={{ margin: 0 }}>Everything you typed is saved. Fill these, then tap Review and send. Tip: <b>Fill from the portal file</b> at the top fills the counts and pending by age for you.</p>
+                <ul className="todo-list">
+                  {wrong.map((r) => <li key={'w' + r.client_location_id}><span><b>{r.client}</b> · {r.location}<br /><span className="small bad-text">{rowError(r)}</span></span><button className="btn sm" onClick={() => goTo(r.client)}>Fix</button></li>)}
+                  {incomplete.filter((r) => !rowError(r)).map((r) => <li key={'i' + r.client_location_id}><span><b>{r.client}</b> · {r.location}<br /><span className="small muted">Empty: {missingOf(r).join(', ')}</span></span><button className="btn sm" onClick={() => goTo(r.client)}>Fill</button></li>)}
+                  {untallied.map((r) => <li key={'u' + r.client_location_id}><span><b>{r.client}</b> · {r.location}<br /><span className="small muted">Pending by age is {num(pendingOf(r))} but net pendency is {num(expectedOf(r))} — correct it or write why</span></span><button className="btn sm" onClick={() => goTo(r.client)}>Fix</button></li>)}
+                  {cashMissing.map((c) => <li key={'c' + c.branch_id + c.client_id}><span><b>Collections: {c.client}</b> · {c.branch}<br /><span className="small muted">{DKS.some((k) => c[k] == null) ? 'Bills and received / reconciled today — every box, 0 if none' : c.carried && !c.arInfo && !c.arDirty ? 'Confirm the receivables carried from last month' : 'Receivables at the start of the month'}</span></span>
+                    <span className="row" style={{ gap: 6 }}>{DKS.some((k) => c[k] == null) && <button className="btn sm" onClick={() => { const i = cash.indexOf(c); setCash((x) => x.map((y, j) => (j === i ? { ...y, ...Object.fromEntries(DKS.filter((k) => y[k] == null).map((k) => [k, 0])) } : y))); dirty.current.cash = true; schedule(); }}>None today (0)</button>}
+                      <button className="btn sm" onClick={() => goTo(null)}>Fill</button></span></li>)}
+                </ul>
+              </div>
+            </div>)}
+          {sentMsg && (
+            <div className="modal-back" onClick={() => setSentMsg(null)}>
+              <div className="modal stack" role="dialog" aria-modal="true" aria-labelledby="sent-h" onClick={(e) => e.stopPropagation()}>
+                <div className="row"><h2 id="sent-h" style={{ margin: 0 }}><Icon name="check" size={20} /> Sent</h2><span className="spacer" /><button className="btn sm ghost" aria-label="Close" onClick={() => setSentMsg(null)}><Icon name="close" size={16} /></button></div>
+                <p className="small" style={{ margin: 0 }}>Your figures for {nice(date)} are submitted and your manager can see them. Copy the message and post it in your WhatsApp group.</p>
+                <CopyBox title="My figures" text={sentMsg} />
+                {mgr && <p className="small muted" style={{ margin: 0 }}>Your team's roll-up message is under <b>Daily message</b> at the bottom of My day.</p>}
+                <button className="btn" onClick={() => setSentMsg(null)}>Done</button>
+              </div>
+            </div>)}
         </>
       )}
       {cel && <Celebrate before={cel.before} after={cel.after} onClose={() => setCel(null)} />}
@@ -382,6 +452,7 @@ function TeamLines({ me, date, lines, onDone }: { me: Me; date: string; lines: a
     try {
       await rpc('correct_team_line', { p_person: ed.p.person_id, p_date: date, p_client_location: ed.p.client_location_id, p_entry: Number(ed.e || 0),
         p_closure: Number(ed.c || 0), p_cancelled: Number(ed.x || 0), p_note: ed.note, p_remove: ed.remove });
+      toast(ed.remove ? `${ed.p.full_name}'s entry removed — they are told` : `${ed.p.full_name}'s figures updated — they are told`);
       setEd(null); onDone();
     } catch (e) { setErr(e); }
   }
