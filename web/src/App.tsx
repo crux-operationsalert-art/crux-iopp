@@ -1,3 +1,4 @@
+import Goals from './pages/Goals';
 import { UpdateBar } from './components/UpdateBar';
 import { WhatsNew } from './components/WhatsNew';
 import { Toaster } from './components/Toast';
@@ -166,6 +167,7 @@ export default function App() {
           <Route path="/about" element={<About me={view} />} />
           <Route path="/plan" element={<Navigate to="/" />} />
           <Route path="/reviews" element={<Reviews me={view} />} />
+          <Route path="/goals" element={<Goals me={view} />} />
           <Route path="/kpis" element={gate('kpis', <Kpis me={view} />)} />
           <Route path="/letters" element={<Navigate to="/" />} />
           <Route path="/notifications" element={<Notifications me={me} />} />
@@ -217,6 +219,7 @@ function menuHubs(me: Me): Hub[] {
     { key: 'perf', label: 'Performance', short: 'Perform', ico: 'target', items: [
       ...((me.has_kpis || manager) && !off('kpis') ? [{ to: '/kpis', label: manager ? 'KPIs & attributes' : 'My KPIs' }] : []),
       ...(manager && !off('reviews') ? [{ to: '/reviews', label: 'Reviews & scores' }] : [{ to: '/reviews', label: 'My review' }]),
+      { to: '/goals', label: 'Goal sheets' },
       ...(!me.ops_blind && !off('targets') ? [{ to: '/targets', label: 'Targets' }] : [])] },
     { key: 'team', label: 'My team', short: 'Team', ico: 'team', items: [
       ...(manager && !off('team') ? [{ to: '/team', label: 'Team & daily review' }] : []),

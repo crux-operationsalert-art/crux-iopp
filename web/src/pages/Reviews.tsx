@@ -4,7 +4,10 @@ import { Me, rpc, has, errText } from '../lib/api';
 import { Card, ErrorBox, Loading, useLoad } from '../components/ui';
 import { HelpTip } from '../components/HelpTip';
 import { Icon } from '../components/Icon';
+import HrmsReviews from './HrmsReviews';
 
+// months before January 2027 keep the earlier form until their scoring window is over (D-161)
+const OLD_UNTIL = '2027-01-10';
 const clamp = (n: number) => Math.max(0, Math.min(10, Math.round(n * 10) / 10));
 const sum = (o: Record<string, unknown>) => Object.values(o).reduce((a: number, v) => a + Number(v || 0), 0);
 const monLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
@@ -32,8 +35,11 @@ export default function Reviews({ me }: { me: Me }) {
       <div className="topbar"><div><h1>Reviews &amp; scores<HelpTip k="reviews" /></h1>
         <div className="small muted">Score out of 10 — 75% KPIs, 25% attributes. You start the month with a self-review; your manager then scores, and HR/Admin finalise it. The monthly scorecard is open from the 25th to the 5th; weekly reviews run all month.</div></div>
       </div>
-      <MyReview me={me} />
-      {scorer && !(me.hidden_pages ?? []).includes('reviews') && <TeamScoring me={me} />}
+      <HrmsReviews me={me} />
+      {(me.today < OLD_UNTIL) ? <>
+        <MyReview me={me} />
+        {scorer && !(me.hidden_pages ?? []).includes('reviews') && <TeamScoring me={me} />}
+      </> : <Card title="Earlier months"><ScoreHistory /></Card>}
     </div>
   );
 }

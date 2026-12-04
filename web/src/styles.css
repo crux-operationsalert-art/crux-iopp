@@ -537,3 +537,13 @@ details.weekly summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
 .wn-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .wn-list li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; line-height: 1.45; }
 .wn-list li > svg { color: var(--accent); margin-top: 2px; }
+/* D-161 goal sheets and scoring */
+.goal-kpi { border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: grid; gap: 8px; }
+.goal-nums { display: flex; flex-wrap: wrap; gap: 8px; }
+.goal-nums .field { flex: 1 1 110px; min-width: 110px; }
+.score-item { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+@media (min-width: 900px) { .score-item { grid-template-columns: minmax(0, 1.4fr) auto minmax(160px, 1fr); align-items: center; gap: 12px; } }
+.steps { display: flex; gap: 4px; flex-wrap: wrap; }
+.steps .chip { min-width: 40px; min-height: 36px; text-align: center; }
+.score-total { position: sticky; bottom: 0; background: var(--surface); padding: 10px 0; border-top: 1px solid var(--border); }
+.warn-text { color: var(--warn); }

@@ -41,6 +41,27 @@ const zrow = (region, zone, loc, client, st, t, rate, mtd, prev, e, c, x) => ({ 
   mtd_cases: mtd, mtd_revenue: mtd * rate, prev_cases: prev, prev_revenue: prev * rate, reported_added: mtd - prev, entry_today: e, closure_today: c, cancelled_today: x, mtd_entry: mtd, mtd_closure: 0, mtd_cancelled: 0, unrated_lines: 0 });
 const svcRow = (id, client, loc, active, mine) => ({ client_location_id: id, client_id: 'c' + id, client, location_id: 'l' + loc, location: loc, branch_id: 'b1', zone: 'SYNTH Delhi Zone', active, since: active ? '2026-11-01' : null, my_location: mine });
 const R = {
+  // D-161 scoring (sample data)
+  hrms_queue: { month: '2027-01-01', hrms: true, hrms_from: '2027-01-01', today: '2027-01-29', is_admin: true, lock_at: '2027-02-03T18:30:00Z', fallback_at: '2027-02-05T18:30:00Z',
+    people: [{ person_id: 'p2', name: 'SYNTH Ravi', designation: 'Executive', status: 'self', self_done: true, m: null, countersign: 'not_needed', role: 'manager', sheet: 'locked', relation: 'manager' },
+      { person_id: 'p3', name: 'SYNTH Asha', designation: 'Executive', status: 'scored', self_done: false, m: 8.1, k: 8.33, att: 7.5, countersign: 'pending', role: null, sheet: 'locked', relation: 'functional_head' }] },
+  goal_sheets_team: [{ person_id: 'p2', name: 'SYNTH Ravi', designation: 'Executive', status: 'issued', ack_at: null, defaulted: false, kpis: 3, suggested: 3 },
+    { person_id: 'p3', name: 'SYNTH Asha', designation: 'Executive', status: 'none', kpis: 0, suggested: 2 }],
+  goal_sheet_get: (b) => ({ person_id: b.p_person, name: 'SYNTH Ravi', quarter: '2027-01-01', lock_at: '2027-01-10T18:30:00Z', midpoint: '2027-02-15', today: '2027-01-05', can_edit: b.p_person !== 'p1', mine: b.p_person === 'p1',
+    catalogue: [{ kpi_id: 'k9', name: 'SYNTH Audit score', unit: '%', department: 'Operations', higher_better: true }],
+    attributes: [], suggested: null,
+    sheet: { id: 'g1', status: 'issued', defaulted: false, issued_by: 'SYNTH BM', ack_at: null, revision: 0, lock_at: '2027-01-10T18:30:00Z',
+      kpis: [{ id: 'gk1', kpi_id: 'k1', name: 'SYNTH Cases closed', unit: 'nos', higher_better: true, target: 300, basis: 'last year +10%', m1: 100, m2: 100, m3: 100, observation: false },
+        { id: 'gk2', kpi_id: 'k2', name: 'SYNTH TAT beyond 2 days – Rate %', unit: '%', higher_better: false, target: 5, basis: 'SLA', m1: 5, m2: 5, m3: 5, observation: false },
+        { id: 'gk3', kpi_id: 'k3', name: 'SYNTH Quality – Rate %', unit: '%', higher_better: true, target: 98, basis: 'Client SLA', m1: 98, m2: 98, m3: 98, observation: false }],
+      growth: [{ code: 'A-4', milestone: 'SYNTH certification module 1', completion: 'Certificate ID' }, { code: 'A-5', milestone: 'SYNTH TAT checklist', completion: 'Adopted by two branches' }] } }),
+  hrms_score_get: (b) => ({ person_id: b.p_person, name: 'SYNTH Ravi', month: '2027-01-01', hrms: true, lock_at: '2027-02-03T18:30:00Z', fallback_at: '2027-02-05T18:30:00Z', countersign_above: 7.5, sheet_status: 'locked',
+    kpis: [{ goal_kpi_id: 'gk1', name: 'SYNTH Cases closed', unit: 'nos', milestone: 100, actual: 104, suggest: 2, observation: false }, { goal_kpi_id: 'gk2', name: 'SYNTH TAT beyond 2 days – Rate %', unit: '%', milestone: 5, actual: 6, suggest: 1, observation: false },
+      { goal_kpi_id: 'gk3', name: 'SYNTH Quality – Rate %', unit: '%', milestone: 98, actual: null, suggest: null, observation: false }],
+    attributes: ['A-1', 'A-2', 'A-3', 'A-4', 'A-5'].map((c, i) => ({ code: c, name: ['Process and control discipline', 'Data and reporting hygiene', 'Organisational contribution beyond the role', 'Personal growth — capability', 'Personal growth — institutional build'][i], measures: 'SYNTH measure', evidence: 'SYNTH evidence source', milestone: i === 3 ? 'SYNTH module 1' : null, completion: i === 3 ? 'Certificate ID' : null })),
+    score: b.p_person === 'p1' ? null : { status: 'self', self_kpi_items: [{ goal_kpi_id: 'gk1', score: 2 }], self_attr_items: [{ code: 'A-1', score: 1.5 }], self_at: '2027-01-28T10:00:00Z', countersign: 'not_needed' },
+    can: { score: b.p_person === 'p2' ? 'manager' : null, self: b.p_person === 'p1', countersign: false, lock: false, dispute: false } }),
+  disputes_mine: [{ id: 'd1', person_id: 'p2', name: 'SYNTH Ravi', month: '2026-12-01', reason: 'SYNTH: A-3 not counted', stage: 'manager', due: '2027-01-12', history: [], can_answer: true, can_escalate: false, overdue: false }],
   whoami: () => (globalThis.__gate ? gateMe : me),
   my_salary: { self_service: true, eligible: true, plb_default_pct: 20, current: null, pf_opted: true, declarations: [] },
   salary_preview: (b) => { const a = Number(b?.p?.amount ?? 480000); const plb = b?.p?.plb ? Number(b.p.plb_pct) : 0; const g = b?.p?.mode === 'inhand' ? 40000 : Math.round(a * (1 - plb / 100) / 12);
@@ -446,6 +467,20 @@ try {
       await page.screenshot({ path: `${OUT}${vp.name}-myday-filled.png`, fullPage: true });
       R.my_day = saved;
     }
+    // D-161: goal sheets and the new monthly score
+    await go('/goals', 'goals', ['Goal sheets', 'My goal sheet', 'SYNTH Cases closed', 'I have read my goal sheet', "My team's goal sheets", 'SYNTH Asha', 'not started']);
+    await page.getByRole('button', { name: 'Open' }).first().click(); await page.waitForTimeout(400);
+    for (const c of ['Quarter target', 'Basis of the target', 'A-4 Personal growth — capability', '3 scored KPIs (3 to 5 needed)']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} goal editor: missing "${c}"`);
+    await page.screenshot({ path: `${OUT}${vp.name}-goals-edit.png`, fullPage: true });
+    await go('/reviews', 'reviews-hrms', ['Monthly score — January 2027', 'Write my self-evaluation', 'Scores I give, countersign or oversee', 'countersign pending', 'Score reviews', 'SYNTH: A-3 not counted']);
+    await page.getByRole('button', { name: 'Score', exact: true }).first().click(); await page.waitForTimeout(500);
+    for (const c of ['KPIs — against January', 'suggested', 'self 2', 'Attributes — each 0 to 2', 'Monthly score']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} score form: missing "${c}"`);
+    for (const [g, v] of [['Score for SYNTH Cases closed', '2'], ['Score for SYNTH TAT beyond 2 days – Rate %', '1'], ['Score for SYNTH Quality – Rate %', '1.5'], ['Score for A-1', '2'], ['Score for A-2', '1'], ['Score for A-3', '1'], ['Score for A-4', '1'], ['Score for A-5', '1']])
+      await page.getByRole('radiogroup', { name: g }).getByRole('radio', { name: v, exact: true }).click();
+    const total = await page.locator('.score-total').first().innerText().catch(() => '');
+    if (!/KPIs 7\.50 · Attributes 6\.00 · Monthly score 7\.13/.test(total)) fails.push(`${vp.name} score form total wrong: ${total}`);
+    if (!(await page.getByText('Evidence ID needed for A-1, A-2, A-3, A-4, A-5').isVisible().catch(() => false))) fails.push(`${vp.name} score form: evidence not required`);
+    await page.screenshot({ path: `${OUT}${vp.name}-score-form.png`, fullPage: true });
     await go('/productivity', 'myday-drill', ['SYNTH IDBI']);
     await page.getByRole('button', { name: 'Details' }).first().click(); await page.waitForTimeout(400);
     for (const c of ['Roll-up today', "SYNTH BM Nashik's team (2)", 'Validate becomes available']) if (!(await page.getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} drill-down missing ${c}`);
