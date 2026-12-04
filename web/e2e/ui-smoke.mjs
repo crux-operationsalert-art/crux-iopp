@@ -337,6 +337,17 @@ try {
         if (v.length) a11y.push(`${vp.name} ${name}: ${v.join(', ')}`);
       }
     };
+    // D-160: the one-time "New in My day" note, then never again on this device
+    await page.goto('http://localhost:4319/#/'); await page.waitForTimeout(900);
+    for (const c of ['New in My day', 'Fill from the portal file.', '1, 2 and 3 December are open again']) if (!(await page.getByRole('dialog').getByText(c).first().isVisible().catch(() => false))) fails.push(`${vp.name} what's new: missing "${c}"`);
+    await page.screenshot({ path: `${OUT}${vp.name}-whatsnew.png` });
+    await page.getByRole('button', { name: 'Got it' }).click(); await page.waitForTimeout(200);
+    await page.reload(); await page.waitForTimeout(900);
+    if (await page.getByText('New in My day').first().isVisible().catch(() => false)) fails.push(`${vp.name} what's new shown twice`);
+    await page.evaluate(() => { (window).__cruxUpdate = true; window.dispatchEvent(new Event('crux-update')); }); await page.waitForTimeout(200);
+    if (!(await page.getByRole('button', { name: 'Update now' }).isVisible().catch(() => false))) fails.push(`${vp.name} no one-tap update when a new version is out`);
+    await page.screenshot({ path: `${OUT}${vp.name}-update.png` });
+    await page.reload(); await page.waitForTimeout(700);
     await go('/', 'home', [/Send today's update|Finish and send|View my update/, 'Needs attention', 'Performance —', 'Projected month end', 'Stakeholders (Zonal Manager groups)',
       'Revenue — what makes it up', 'Pending now', 'average 2.4 days', 'Collections — what makes it up', 'By person (each with their team)', 'People behind the numbers']);
     // collapse/expand on a big card (D-112): a collapsed card hides its body until opened
@@ -533,6 +544,7 @@ try {
   // Gate: a user who has not signed / completed the profile sees only the agreement, then the profile.
   globalThis.__gate = true;
   const g = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await g.addInitScript(() => { try { localStorage.setItem('crux-whatsnew-d159:p1', '1'); } catch {} });   // the one-time note is checked in the main run
   await g.addInitScript(() => { localStorage.setItem('crux-e2e-notif', '1'); localStorage.setItem('sb-gizzonxfwsqfwgjyqzxc-auth-token', JSON.stringify({ access_token: 'x', refresh_token: 'y', token_type: 'bearer',
     expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, user: { id: 'u1', aud: 'authenticated', role: 'authenticated' } })); });
   await g.route(/supabase\.co\//, async (route) => {
@@ -557,6 +569,7 @@ try {
   {
     globalThis.__gate = false;
     const n = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await n.addInitScript(() => { try { localStorage.setItem('crux-whatsnew-d159:p1', '1'); } catch {} });   // the one-time note is checked in the main run
     await n.addInitScript(() => localStorage.setItem('sb-gizzonxfwsqfwgjyqzxc-auth-token', JSON.stringify({ access_token: 'x', refresh_token: 'y', token_type: 'bearer',
       expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, user: { id: 'u1', aud: 'authenticated', role: 'authenticated' } })));
     await n.route(/supabase\.co\//, async (route) => { const u = new URL(route.request().url()); const m = /\/rest\/v1\/rpc\/(\w+)/.exec(u.pathname);
@@ -573,6 +586,7 @@ try {
   // Sign out finishes on this phone even when the server does not answer (13 Nov fix): back to the sign-in page within seconds.
   for (const hang of [false, true]) {
     const n = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await n.addInitScript(() => { try { localStorage.setItem('crux-whatsnew-d159:p1', '1'); } catch {} });   // the one-time note is checked in the main run
     await n.addInitScript(() => { localStorage.setItem('crux-e2e-notif', '1'); if (!localStorage.getItem('e2e-seeded')) { localStorage.setItem('e2e-seeded', '1');
       localStorage.setItem('sb-gizzonxfwsqfwgjyqzxc-auth-token', JSON.stringify({ access_token: 'x', refresh_token: 'y', token_type: 'bearer',
       expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, user: { id: 'u1', aud: 'authenticated', role: 'authenticated' } })); } });

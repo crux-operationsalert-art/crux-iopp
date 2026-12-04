@@ -35,10 +35,12 @@ if (import.meta.env.PROD) {
     try {
       const html = await (await fetch('./index.html', { cache: 'no-store' })).text();
       const latest = html.match(/assets\/index-[^"]+\.js/)?.[0];
-      if (latest && !mine.endsWith(latest)) { pending = true; tryReload(); }
+      // D-160: say so, with a one-tap Update; it still updates by itself once nothing can be interrupted
+      if (latest && !mine.endsWith(latest)) { pending = true; (window as any).__cruxUpdate = true; window.dispatchEvent(new Event('crux-update')); tryReload(); }
     } catch { /* offline: keep going */ } finally { busy = false; }
   };
   document.addEventListener('visibilitychange', check);
-  setInterval(check, 10 * 60 * 1000);
+  setInterval(check, 5 * 60 * 1000);
+  setTimeout(check, 8000);
 }
 

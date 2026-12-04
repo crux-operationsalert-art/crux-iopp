@@ -1,3 +1,5 @@
+import { UpdateBar } from './components/UpdateBar';
+import { WhatsNew } from './components/WhatsNew';
 import { Toaster } from './components/Toast';
 import { SignOutButton } from './components/SignOut';
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -144,6 +146,8 @@ export default function App() {
       </aside>
       <main className="main">
         <Toaster />
+        <UpdateBar />
+        {!preview && <WhatsNew me={me} />}
         {realAdmin && <PreviewBar value={preview} onChange={setPrev} hidden={prevPages?.key === preview ? prevPages.hidden.length : 0} limited={prevPages?.key === preview ? Object.keys(prevPages.limited).length : 0} />}
         <button className="btn ghost sm hamburger desktop-only" aria-label={side ? 'Hide menu' : 'Show menu'} aria-expanded={side} onClick={() => setSide(!side)}><Icon name="menu" size={18} /> Menu</button>
         {!TRAINING && !isStandalone() && !hideInstall && loc.pathname !== '/notifications' && <div className="banner info row" style={{ marginBottom: 10 }}>
